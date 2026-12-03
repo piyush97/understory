@@ -38,6 +38,9 @@ export async function renderFeed(c: Context<AppEnv>) {
 
   const leadId = showLead && lead ? lead.id : null;
   const items = page.items.filter((article) => article.id !== leadId);
+  // The lead is the best-scoring story in the lead window, not the newest one,
+  // so the "Latest article" stamp must come from the recency-ordered feed.
+  const latestPublishedAt = (!cursor ? page.items[0]?.publishedAt : null) ?? lead?.publishedAt ?? null;
   const lastItem = page.items[page.items.length - 1];
   const nextCursor = page.hasMore && lastItem
     ? encodeCursor({ publishedAt: lastItem.publishedAt, id: lastItem.id })
@@ -104,7 +107,7 @@ export async function renderFeed(c: Context<AppEnv>) {
           </div>
           <div class="index-intro__stamp" aria-label="Edition summary">
             <span class="field-label">Latest article</span>
-            <strong>{lead ? formatDate(lead.publishedAt) : formatDate(new Date().toISOString())}</strong>
+            <strong>{formatDate(latestPublishedAt ?? new Date().toISOString())}</strong>
             <span>{site.published} explainers / {site.sources} sources</span>
           </div>
         </section>
