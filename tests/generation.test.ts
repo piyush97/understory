@@ -142,6 +142,16 @@ describe("model calls", () => {
     expect(result.usage).toEqual({ inputTokens: 1200, outputTokens: 800 });
   });
 
+  it("keeps the neurons count Workers AI reports and ignores invalid ones", async () => {
+    const run = (neurons: unknown) => attemptGeneration({
+      run: async () => ({ response: JSON.stringify(explanation), usage: { prompt_tokens: 1200, completion_tokens: 800, neurons } }),
+    } as unknown as Ai, "test-model", material, null);
+    expect((await run(41.5)).usage).toEqual({ inputTokens: 1200, outputTokens: 800, neurons: 41.5 });
+    for (const invalid of [-1, Number.NaN, "41", null]) {
+      expect((await run(invalid)).usage).toEqual({ inputTokens: 1200, outputTokens: 800 });
+    }
+  });
+
   it("requests a response that follows the explanation schema", async () => {
     let request: Record<string, unknown> | undefined;
     const ai = {
@@ -165,6 +175,18 @@ describe("model calls", () => {
       | undefined;
     expect(format?.type).toBe("json_schema");
     expect(format?.json_schema?.properties?.sections).toBeTruthy();
+    expect(request?.chat_template_kwargs).toEqual({ enable_thinking: false });
+    // xgrammar (Workers AI error 8007) rejects format, pattern, and length limits on one string.
+    const conflicts: string[] = [];
+    const walk = (node: unknown, path: string) => {
+      if (!node || typeof node !== "object") return;
+      const n = node as Record<string, unknown>;
+      const kinds = ["format", "pattern"].filter((k) => k in n).length + ("minLength" in n || "maxLength" in n ? 1 : 0);
+      if (kinds > 1) conflicts.push(path);
+      for (const [key, value] of Object.entries(n)) walk(value, `${path}/${key}`);
+    };
+    walk(format?.json_schema, "#");
+    expect(conflicts).toEqual([]);
   });
 
   it("reads OpenAI-style chat completion choices", async () => {
@@ -427,14 +449,23 @@ describe("citation repair", () => {
 import { neuronsFromUsage } from "../src/pipeline/generate";
 
 describe("neuronsFromUsage", () => {
-  it("prices tokens at qwen3-30b rates", () => {
-    expect(neuronsFromUsage({ inputTokens: 1_000_000, outputTokens: 0 })).toBe(4625);
-    expect(neuronsFromUsage({ inputTokens: 0, outputTokens: 1_000_000 })).toBe(30475);
-    expect(neuronsFromUsage({ inputTokens: 9_000, outputTokens: 4_000 })).toBe(164);
+  it("prices tokens at gemma-4-26b-a4b-it rates", () => {
+    expect(neuronsFromUsage({ inputTokens: 1_000_000, outputTokens: 0 })).toBe(9091);
+    expect(neuronsFromUsage({ inputTokens: 0, outputTokens: 1_000_000 })).toBe(27273);
+    expect(neuronsFromUsage({ inputTokens: 9_000, outputTokens: 4_000 })).toBe(191);
+  });
+  it("prices tokens at gemma-4-26b rates", () => {
+    expect(neuronsFromUsage({ inputTokens: 4_633, outputTokens: 1_798 }, "@cf/google/gemma-4-26b-a4b-it")).toBe(92);
   });
   it("falls back to the estimate for models without known rates", () => {
     expect(neuronsFromUsage({ inputTokens: 1000, outputTokens: 1000 }, "@cf/meta/llama-unknown")).toBeNull();
-    expect(neuronsFromUsage({ inputTokens: 1000, outputTokens: 1000 }, "@cf/qwen/qwen3-30b-a3b-fp8")).toBe(36);
+    expect(neuronsFromUsage({ inputTokens: 1000, outputTokens: 1000 }, "@cf/qwen/qwen3-30b-a3b-fp8")).toBeNull();
+    expect(neuronsFromUsage({ inputTokens: 1000, outputTokens: 1000 }, "@cf/google/gemma-4-26b-a4b-it")).toBe(37);
+  });
+  it("prefers the neurons count Workers AI reports over the rate table", () => {
+    expect(neuronsFromUsage({ inputTokens: 9_000, outputTokens: 4_000, neurons: 120.2 })).toBe(121);
+    expect(neuronsFromUsage({ inputTokens: null, outputTokens: null, neurons: 0 })).toBe(0);
+    expect(neuronsFromUsage({ inputTokens: 1000, outputTokens: 1000, neurons: 7 }, "@cf/meta/llama-unknown")).toBe(7);
   });
   it("returns null without usable counts", () => {
     expect(neuronsFromUsage(null)).toBeNull();

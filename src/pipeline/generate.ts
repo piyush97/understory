@@ -9,14 +9,36 @@ import {
 import { buildGenerationMessages, VALID_CITE_IDS_TEXT, type GenerationMaterial } from "./prompt";
 import { bool } from "../shared/env";
 
-const EXPLANATION_JSON_SCHEMA = explanationSchema.toJSONSchema();
+const EXPLANATION_JSON_SCHEMA = toGrammarSchema(explanationSchema.toJSONSchema());
+
+/**
+ * Workers AI compiles json_schema with xgrammar, which rejects a string that
+ * combines format, pattern, and length limits (error 8007). Keep the most
+ * specific constraint for decoding; validateExplanation still enforces the
+ * full Zod schema on the output.
+ */
+export function toGrammarSchema(node: unknown): any {
+  if (Array.isArray(node)) return node.map(toGrammarSchema);
+  if (!node || typeof node !== "object") return node;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) out[key] = toGrammarSchema(value);
+  if (typeof out.format === "string") delete out.pattern;
+  if (typeof out.format === "string" || typeof out.pattern === "string") {
+    delete out.minLength;
+    delete out.maxLength;
+  }
+  return out;
+}
+
+/** neurons is the model's own billed count, present only when Workers AI reports it. */
+type TokenUsage = { inputTokens: number | null; outputTokens: number | null; neurons?: number };
 
 export type GenerationAttempt = {
   ok: boolean;
   explanation: Explanation | null;
   issues: ValidationIssue[];
   rawText: string;
-  usage: { inputTokens: number | null; outputTokens: number | null } | null;
+  usage: TokenUsage | null;
   /** Malformed or empty output is sampling noise; a later fresh attempt can succeed. */
   retryable?: boolean;
   /** The output hit the token limit: re-prompting with the same max_tokens cannot fix it. */
@@ -55,6 +77,8 @@ Issues:\n${previous.issues
         max_tokens: 8_192,
         temperature: 0.35,
         response_format: { type: "json_schema", json_schema: EXPLANATION_JSON_SCHEMA },
+        // Reasoning models (gemma-4) otherwise spend the whole output budget thinking.
+        chat_template_kwargs: { enable_thinking: false },
       })) as unknown);
 
   const output = readModelOutput(response);
@@ -404,7 +428,7 @@ export function extractJsonObject(raw: string): unknown {
   }
 }
 
-type ModelUsage = { prompt_tokens?: number; completion_tokens?: number };
+type ModelUsage = { prompt_tokens?: number; completion_tokens?: number; neurons?: number };
 
 type ModelOutput = {
   text: string;
@@ -535,8 +559,12 @@ function readUsage(value: unknown): ModelUsage | null {
   const promptTokens = typeof record.prompt_tokens === "number" ? record.prompt_tokens : undefined;
   const completionTokens =
     typeof record.completion_tokens === "number" ? record.completion_tokens : undefined;
-  if (promptTokens === undefined && completionTokens === undefined) return null;
-  return { prompt_tokens: promptTokens, completion_tokens: completionTokens };
+  const neurons =
+    typeof record.neurons === "number" && Number.isFinite(record.neurons) && record.neurons >= 0
+      ? record.neurons
+      : undefined;
+  if (promptTokens === undefined && completionTokens === undefined && neurons === undefined) return null;
+  return { prompt_tokens: promptTokens, completion_tokens: completionTokens, neurons };
 }
 
 function withFinishIssue(issues: ValidationIssue[], finishReason: string | null): ValidationIssue[] {
@@ -560,26 +588,33 @@ function emptyOutputMessage(output: ModelOutput): string {
   return "Model did not return any text.";
 }
 
-function toTokenUsage(
-  usage: ModelUsage | null,
-): { inputTokens: number | null; outputTokens: number | null } | null {
+function toTokenUsage(usage: ModelUsage | null): TokenUsage | null {
   if (!usage) return null;
   return {
     inputTokens: usage.prompt_tokens ?? null,
     outputTokens: usage.completion_tokens ?? null,
+    ...(usage.neurons === undefined ? {} : { neurons: usage.neurons }),
   };
 }
 
-// Neurons per million tokens, from Workers AI pricing. Unknown models fall
-// back to the caller's conservative estimate.
+// @cf/qwen/qwen3-30b-a3b-fp8 was deprecated on 2026-11-20 (Workers AI error 5028).
+// Gemma 4 supports response_format json_schema and is not deprecated:
+// https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/
+export const DEFAULT_AI_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+
+// Neurons per million tokens, from Workers AI pricing:
+// https://developers.cloudflare.com/workers-ai/platform/pricing/
+// A neurons count reported by Workers AI wins over the rate table. Unknown
+// models without one fall back to the caller's conservative estimate.
 const NEURON_RATES: Record<string, { input: number; output: number }> = {
-  "@cf/qwen/qwen3-30b-a3b-fp8": { input: 4625, output: 30475 },
+  "@cf/google/gemma-4-26b-a4b-it": { input: 9091, output: 27273 },
 };
 
 export function neuronsFromUsage(
   usage: GenerationAttempt["usage"],
-  model = "@cf/qwen/qwen3-30b-a3b-fp8",
+  model = DEFAULT_AI_MODEL,
 ): number | null {
+  if (usage?.neurons !== undefined) return Math.ceil(usage.neurons);
   const rate = NEURON_RATES[model];
   if (!rate || !usage || (usage.inputTokens === null && usage.outputTokens === null)) return null;
   return Math.ceil(((usage.inputTokens ?? 0) * rate.input + (usage.outputTokens ?? 0) * rate.output) / 1_000_000);
