@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../src/web/index";
 import { TOPIC_IDS } from "../src/content/topics";
+import { FIXTURE_ARTICLES } from "../src/content/fixtures";
+import type { ArticleWithSource, PublishedArticle } from "../src/domain/article";
 import type { Bindings } from "../src/shared/env";
 
 const db = vi.hoisted(() => ({
@@ -50,6 +52,36 @@ describe("public routes", () => {
     expect(db.listFeedPage.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({ topic: TOPIC_IDS[0] }),
     );
+  });
+
+  it("stamps the newest published date, not the lead's, as the latest article", async () => {
+    const fixture = FIXTURE_ARTICLES.find((item) => item.explanation)!;
+    const base: ArticleWithSource = {
+      id: "art_lead", sourceId: fixture.source.id, canonicalUrl: fixture.article.canonicalUrl,
+      originalTitle: "Lead story", publishedAt: "2026-11-30T12:00:00.000Z",
+      discoveredAt: "2026-11-30T12:00:00.000Z", author: null, summary: null, slug: "lead-story",
+      status: "published", contextHeadline: "Lead story", dek: "Lead dek", topicId: null,
+      readingMinutes: 3, publishedRevisionId: "rev_lead", lastError: null, selectionScore: 90,
+      selectionReason: null, duplicateOf: null, createdAt: "2026-11-30T12:00:00.000Z",
+      updatedAt: "2026-11-30T12:00:00.000Z", sourceName: fixture.source.name,
+      sourceSiteUrl: fixture.source.siteUrl, sourceHost: fixture.source.host, topicLabel: null,
+    };
+    const lead: PublishedArticle = {
+      ...base, revisionId: "rev_lead", revisionContent: JSON.stringify(fixture.explanation),
+      revisionProvenance: "{}",
+    };
+    const newest: ArticleWithSource = {
+      ...base, id: "art_newest", slug: "newest-story", originalTitle: "Newest story",
+      contextHeadline: "Newest story", publishedAt: "2026-12-02T12:00:00.000Z", selectionScore: 10,
+    };
+    db.getFeedLead.mockResolvedValue(lead);
+    db.listFeedPage.mockResolvedValue({ items: [newest, base], hasMore: false });
+
+    const response = await fetchPage("/");
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toMatch(/Latest article<\/span>\s*<strong>Dec 2, 2026<\/strong>/);
   });
 
   it("keeps the local-only bookmarks page out of search indexes", async () => {
