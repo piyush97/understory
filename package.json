@@ -46,6 +46,9 @@
     "vitest": "^5.1.0",
     "wrangler": "^4.160.1"
   },
+  "overrides": {
+    "ws": "^8.23.1"
+  },
   "allowScripts": {
     "esbuild@0.28.2": true,
     "workerd@1.20261110.1": true
