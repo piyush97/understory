@@ -616,6 +616,7 @@ export async function runScheduled(env: Bindings, now = new Date()): Promise<voi
       JSON.stringify({
         level: "error",
         service: "understory-pipeline",
+        event: "burst_prune_failed",
         message: error instanceof Error ? error.message : String(error),
       }),
     );

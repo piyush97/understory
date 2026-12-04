@@ -266,7 +266,7 @@ export function countWords(explanation: Explanation): number {
  * Prose-only text for the search index: readable fields joined by newlines.
  * Identifiers and structure (schema keys, ids, citations, URLs, code languages)
  * are deliberately excluded so they never surface as searchable tokens. The
- * key list must stay in sync with migrations/0005_search_plaintext.sql, which
+ * key list must stay in sync with migrations/0006_search_plaintext.sql, which
  * rebuilds existing index rows with the same exclusions in SQL; a parity test
  * in tests/search.test.ts pins the two together.
  */

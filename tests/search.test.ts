@@ -109,13 +109,13 @@ describe("searchArticles", () => {
     ).toEqual({ n: 1 });
   });
 
-  it("migration 0005 rebuild indexes the same words as searchableText", async () => {
+  it("migration 0006 rebuild indexes the same words as searchableText", async () => {
     const db = setup();
     await publishFixture(db);
     const words = (s: string) => [...new Set(s.toLowerCase().match(/[a-z0-9]+/g))].sort();
     const live = db.sqlite.prepare("SELECT body FROM search_index").get() as { body: string };
     db.sqlite.exec(
-      readFileSync(new URL("../migrations/0005_search_plaintext.sql", import.meta.url), "utf8"),
+      readFileSync(new URL("../migrations/0006_search_plaintext.sql", import.meta.url), "utf8"),
     );
     const rebuilt = db.sqlite.prepare("SELECT body FROM search_index").get() as { body: string };
     expect(words(rebuilt.body)).toEqual(words(live.body));
