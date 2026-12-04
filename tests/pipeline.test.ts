@@ -837,6 +837,29 @@ describe("pipeline consistency", () => {
     expect(store.sqlite.prepare("SELECT used_neurons, reserved_neurons FROM ai_budget").get())
       .toEqual({ used_neurons: 1500, reserved_neurons: 0 });
   });
+  it("prunes expired burst windows during the scheduled sweep", async () => {
+    const now = new Date("2026-10-20T06:30:00.000Z");
+    store.sqlite.exec("INSERT INTO api_orgs (id, name, status, request_limit) VALUES ('org', 'Org', 'active', 1000)");
+    store.sqlite.prepare("INSERT INTO api_burst (org_id, window_start, count) VALUES ('org', '2026-10-19T00:00:00.000Z', 1)").run();
+    store.sqlite.prepare("INSERT INTO api_burst (org_id, window_start, count) VALUES ('org', '2026-10-20T06:00:00.000Z', 1)").run();
+
+    await runScheduled(env, now);
+
+    expect(store.sqlite.prepare("SELECT window_start FROM api_burst").all()).toEqual([
+      { window_start: "2026-10-20T06:00:00.000Z" },
+    ]);
+  });
+  it("keeps dispatching jobs when the burst prune fails", async () => {
+    await generateJob();
+    store.sqlite.exec("DROP TABLE api_burst");
+
+    await runScheduled(env, new Date("2026-10-20T06:30:00.000Z"));
+
+    expect(
+      (env.PIPELINE_QUEUE.send as ReturnType<typeof vi.fn>).mock.calls
+        .map(([message]) => message?.kind),
+    ).toContain("job");
+  });
   it("retires killed jobs and charges their orphaned budget during the scheduled sweep", async () => {
     await generateJob();
     store.sqlite.exec("UPDATE jobs SET state = 'running', attempts = 5, lease_expires_at = '2000-01-01'");

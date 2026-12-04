@@ -73,6 +73,23 @@ export async function allowBurst(
   return inserted !== null;
 }
 
+/** Burst windows stay queryable for one day, then the cron prunes them. */
+export const BURST_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Deletes burst windows that ended before `before` and returns how many rows
+ * went. ISO strings compare correctly because windowStart() always emits
+ * toISOString() format. Runs from the pipeline cron; failure must never block
+ * job dispatch.
+ */
+export async function pruneBurstWindows(db: D1Database, before: string): Promise<number> {
+  const result = await db
+    .prepare(`DELETE FROM api_burst WHERE window_start < ?`)
+    .bind(before)
+    .run();
+  return result.meta.changes ?? 0;
+}
+
 /**
  * Metered allowance. Returns the remaining count, or null when the allowance is
  * exhausted. The conditional update makes concurrent requests race safely.

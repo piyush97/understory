@@ -262,6 +262,51 @@ export function countWords(explanation: Explanation): number {
   return text.join(" ").trim().split(/\s+/).filter(Boolean).length;
 }
 
+/**
+ * Prose-only text for the search index: readable fields joined by newlines.
+ * Identifiers and structure (schema keys, ids, citations, URLs, code languages)
+ * are deliberately excluded so they never surface as searchable tokens. The
+ * key list must stay in sync with migrations/0006_search_plaintext.sql, which
+ * rebuilds existing index rows with the same exclusions in SQL; a parity test
+ * in tests/search.test.ts pins the two together.
+ */
+export function searchableText(explanation: Explanation): string {
+  const parts: string[] = [
+    explanation.contextHeadline,
+    explanation.dek,
+    explanation.oneSentence,
+    ...explanation.tldr,
+  ];
+
+  for (const section of explanation.sections) {
+    parts.push(section.title);
+    for (const block of section.blocks) {
+      parts.push(...blockText(block));
+    }
+  }
+
+  parts.push(explanation.diagram.title, explanation.diagram.description);
+  if (explanation.diagram.caption) parts.push(explanation.diagram.caption);
+  for (const node of explanation.diagram.nodes) {
+    parts.push(node.label);
+    if (node.detail) parts.push(node.detail);
+  }
+  for (const edge of explanation.diagram.edges) {
+    if (edge.label) parts.push(edge.label);
+  }
+
+  for (const block of explanation.eli5.body) parts.push(...blockText(block));
+  parts.push(explanation.eli5.limit);
+  for (const tradeoff of explanation.tradeoffs) parts.push(tradeoff.title, tradeoff.body);
+  parts.push(...explanation.whenUseful, ...explanation.caveats);
+  for (const source of explanation.sources) {
+    parts.push(source.label);
+    if (source.note) parts.push(source.note);
+  }
+
+  return parts.map((part) => part.trim()).filter(Boolean).join("\n");
+}
+
 function blockText(block: Block): string[] {
   switch (block.type) {
     case "code":

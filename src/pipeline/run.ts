@@ -8,6 +8,7 @@ import {
   slugify,
 } from "../domain/source";
 import { sourceSnapshotSchema } from "../domain/source";
+import { BURST_RETENTION_MS, pruneBurstWindows } from "../infrastructure/api";
 import {
   duplicateWindowStart,
   findDuplicate,
@@ -604,6 +605,21 @@ export async function runScheduled(env: Bindings, now = new Date()): Promise<voi
         }),
       );
     }
+  }
+
+  // Burst-window bookkeeping is expendable: a prune failure is logged, never
+  // retried, and must not affect job dispatch above.
+  try {
+    await pruneBurstWindows(env.DB, new Date(now.getTime() - BURST_RETENTION_MS).toISOString());
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        service: "understory-pipeline",
+        event: "burst_prune_failed",
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
   }
 }
 

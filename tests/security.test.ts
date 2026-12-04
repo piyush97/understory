@@ -51,6 +51,24 @@ describe("public cache", () => {
   });
 });
 
+describe("health endpoint", () => {
+  it("carries the security headers", async () => {
+    const healthEnv = {
+      ...env,
+      DB: { prepare: () => ({ first: async () => ({ one: 1 }) }) },
+    } as unknown as Bindings;
+    const response = await app.fetch(
+      new Request("https://example.com/health"),
+      healthEnv,
+      {} as ExecutionContext,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toBeTruthy();
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+  });
+});
+
 describe("admin request origin", () => {
   it("rejects a cross-site admin action", async () => {
     const response = await request("/admin/discover", { origin: "https://evil.example" });

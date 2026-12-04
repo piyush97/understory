@@ -10,14 +10,26 @@ import {
 import { decodeCursor, encodeCursor } from "../src/domain/pagination";
 import {
   countWords,
+  searchableText,
   validateExplanation,
   type Explanation,
 } from "../src/domain/explanation";
+import { explanation as fixtureExplanation } from "./helpers/sqlite";
 import { renderDiagramSvg } from "../src/domain/diagram";
 import { FIXTURE_ARTICLES } from "../src/content/fixtures";
 
 const published = FIXTURE_ARTICLES.filter((fixture) => fixture.article.status === "published");
 const explanation = published[0]?.explanation as Explanation;
+
+describe("searchableText", () => {
+  it("keeps prose and drops JSON structure", () => {
+    const text = searchableText(fixtureExplanation);
+    expect(text).toContain(fixtureExplanation.tldr[0]);
+    expect(text).toContain(fixtureExplanation.sources[0]!.label);
+    for (const token of ['"tldr"', '"type"', "schemaVersion", "evidenceIds", "{", fixtureExplanation.sources[0]!.url])
+      expect(text, token).not.toContain(token);
+  });
+});
 
 describe("canonical URLs", () => {
   it("drops tracking params, sorts the rest, and removes a trailing slash", () => {

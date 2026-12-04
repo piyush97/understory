@@ -41,20 +41,6 @@ app.use("*", async (c, next) => {
   if (admin) c.header("Cache-Control", "no-store");
 });
 
-app.get("/health", async (c) => {
-  try {
-    await c.env.DB.prepare("SELECT 1").first();
-    return c.json({
-      ok: true,
-      service: "understory-web",
-      environment: c.env.ENVIRONMENT,
-      time: new Date().toISOString(),
-    });
-  } catch {
-    return c.json({ ok: false, service: "understory-web", error: "database_unreachable" }, 503);
-  }
-});
-
 app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");
@@ -78,6 +64,22 @@ app.use("*", async (c, next) => {
     c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
   await next();
+});
+
+// Below the headers middleware so /health carries the same security headers as
+// every other route, and above the site-state middleware so it stays cheap.
+app.get("/health", async (c) => {
+  try {
+    await c.env.DB.prepare("SELECT 1").first();
+    return c.json({
+      ok: true,
+      service: "understory-web",
+      environment: c.env.ENVIRONMENT,
+      time: new Date().toISOString(),
+    });
+  } catch {
+    return c.json({ ok: false, service: "understory-web", error: "database_unreachable" }, 503);
+  }
 });
 
 // Public pages load counts inside cachePage on a cache miss only; the admin

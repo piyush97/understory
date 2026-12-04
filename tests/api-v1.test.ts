@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../src/web/index";
 import type { Bindings } from "../src/shared/env";
 import { approveRevision } from "../src/infrastructure/db";
+import { pruneBurstWindows } from "../src/infrastructure/api";
 import { sha256Hex } from "../src/web/lib/api-auth";
 import { explanation, seed, seedPublished, sqliteDb } from "./helpers/sqlite";
 
@@ -214,5 +215,19 @@ describe("api v1 change feed", () => {
     // Seeded revisions were published before the feed existed, so they stay
     // unreachable until a publication event records them.
     expect((await authorized("/api/v1/articles/a1/revisions/revision_a1")).status).toBe(404);
+  });
+});
+
+describe("burst window pruning", () => {
+  it("deletes only windows older than the cutoff", async () => {
+    for (const windowStart of ["2026-10-18T00:00:00.000Z", "2026-10-19T23:59:00.000Z", "2026-10-20T00:00:00.000Z"]) {
+      db.sqlite.prepare("INSERT INTO api_burst (org_id, window_start, count) VALUES ('org', ?, 3)").run(windowStart);
+    }
+
+    expect(await pruneBurstWindows(db.db, "2026-10-19T00:00:00.000Z")).toBe(1);
+    expect(db.sqlite.prepare("SELECT window_start FROM api_burst ORDER BY window_start").all()).toEqual([
+      { window_start: "2026-10-19T23:59:00.000Z" },
+      { window_start: "2026-10-20T00:00:00.000Z" },
+    ]);
   });
 });

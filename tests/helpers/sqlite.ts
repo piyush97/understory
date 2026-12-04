@@ -114,7 +114,13 @@ export function seedPublished(
   ).run(revisionId, input.id, snapshotId, JSON.stringify(explanation));
 }
 
-export function seedRevision(db: ReturnType<typeof sqliteDb>, status = "draft") {
-  db.sqlite.prepare("INSERT INTO explanation_revisions (id, article_id, snapshot_id, status, content_json, provenance_json, model_id, prompt_version, schema_version) VALUES ('revision', 'article', 'snapshot', ?, ?, '{}', 'model', 'prompt', 'schema')")
-    .run(status, JSON.stringify(explanation));
+export function seedRevision(
+  db: ReturnType<typeof sqliteDb>,
+  status = "draft",
+  id = "revision",
+  content: unknown = explanation,
+  snapshotId = "snapshot",
+) {
+  db.sqlite.prepare("INSERT INTO explanation_revisions (id, article_id, snapshot_id, status, content_json, provenance_json, model_id, prompt_version, schema_version) VALUES (?, 'article', ?, ?, ?, '{}', 'model', 'prompt', 'schema')")
+    .run(id, snapshotId, status, JSON.stringify(content));
 }
