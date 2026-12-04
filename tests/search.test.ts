@@ -83,6 +83,31 @@ describe("searchArticles", () => {
     expect(await searchArticles(db.db, "raft")).toEqual([]);
   });
 
+  it("does not match JSON keys or identifiers", async () => {
+    const db = setup();
+    await publishFixture(db);
+    for (const query of ["tldr", "sections", "schemaVersion", "evidenceIds", "https", "b1"])
+      expect(await searchArticles(db.db, query), query).toEqual([]);
+  });
+
+  it("replaces the index row when a corrected revision is published", async () => {
+    const db = setup();
+    await publishFixture(db);
+    const corrected = structuredClone(explanation);
+    corrected.tldr[0] = `zyxcorrection ${corrected.tldr[0]}`;
+    db.sqlite
+      .prepare("INSERT INTO article_snapshots (id, article_id, source_hash, blocks_json, word_count, extractor_version, fetched_at) VALUES ('snapshot-2', 'article', 'hash-2', '[]', 300, 'test', ?)")
+      .run(new Date().toISOString());
+    seedRevision(db, "draft", "revision-2", corrected, "snapshot-2");
+    expect(await approveRevision(db.db, "revision-2", "reviewer", null)).not.toBeNull();
+
+    const hits = await searchArticles(db.db, "zyxcorrection");
+    expect(hits.map((article) => article.slug)).toEqual(["test-article"]);
+    expect(
+      db.sqlite.prepare("SELECT count(*) AS n FROM search_index WHERE article_id = 'article'").get(),
+    ).toEqual({ n: 1 });
+  });
+
   it("indexes an article when it is published", async () => {
     const db = setup();
     expect(await searchArticles(db.db, TERM)).toEqual([]);

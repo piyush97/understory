@@ -9,7 +9,7 @@ import type {
   Topic,
 } from "../domain/article";
 import type { FeedCursor } from "../domain/pagination";
-import { validateExplanation, type Explanation } from "../domain/explanation";
+import { searchableText, validateExplanation, type Explanation } from "../domain/explanation";
 import { estimateReadingMinutes } from "../domain/source";
 import { LEAD_WINDOW_DAYS } from "../domain/selection";
 
@@ -851,6 +851,7 @@ function searchIndexStatements(
   articleId: string,
   revisionId: string,
   reviewId: string,
+  body: string,
 ): D1PreparedStatement[] {
   return [
     db
@@ -863,13 +864,13 @@ function searchIndexStatements(
       .prepare(
         `INSERT INTO search_index (article_id, slug, title, dek, body)
          SELECT a.id, a.slug, COALESCE(a.context_headline, a.original_title),
-                COALESCE(a.dek, ''), r.content_json
+                COALESCE(a.dek, ''), ?
          FROM articles a
          JOIN explanation_revisions r ON r.id = a.published_revision_id
          WHERE a.id = ? AND r.id = ? AND a.status = 'published'
            AND EXISTS (SELECT 1 FROM reviews WHERE id = ?)`,
       )
-      .bind(articleId, revisionId, reviewId),
+      .bind(body, articleId, revisionId, reviewId),
   ];
 }
 
@@ -927,7 +928,7 @@ function publicationStatements(
             AND EXISTS (SELECT 1 FROM reviews WHERE id = ?)`,
       )
       .bind(articleId, revisionId, articleId, now, articleId, reviewId),
-    ...searchIndexStatements(db, articleId, revisionId, reviewId),
+    ...searchIndexStatements(db, articleId, revisionId, reviewId, searchableText(explanation)),
     db
       .prepare(
         `UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
