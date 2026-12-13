@@ -37,6 +37,7 @@
     "SITE_URL": "https://understory.piyushmehta.com",
     "AI_MODEL": "@cf/google/gemma-4-26b-a4b-it",
     "DAILY_NEURON_BUDGET": "9000",
+    "CORRECTIONS_URL": "https://github.com/piyush97/understory/issues/new",
     "REQUIRE_ACCESS_JWT": "true",
     "ACCESS_TEAM_DOMAIN": "https://piyushmehta.cloudflareaccess.com",
     "ACCESS_AUD": "754e6609cc2d17d8971cd55a8d4b1193ec8a1b8f49e47fa33768b28fa7bc8ebf"

@@ -232,6 +232,9 @@ ol {
 /* ------------------------------------------------------------------ */
 
 .masthead {
+  /* A centered flex item sizes to its content, so on narrow screens the
+     scrolling nav row's full width would widen the page. Fill the column. */
+  width: 100%;
   max-width: var(--page);
   margin: 0 auto;
   padding: 0 var(--gutter);
@@ -1028,6 +1031,40 @@ html:not(.js) .js-only {
   justify-content: flex-end;
   padding-top: 18px;
   border-bottom: 1px solid var(--ink);
+}
+
+.search-pagination {
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.search-pagination .pagination__next {
+  margin-left: auto;
+}
+
+.search-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  max-width: 100%;
+}
+
+.search-sort {
+  margin-top: 24px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+.search-sort [aria-current] {
+  font-weight: 600;
+}
+
+.search-sort .field-label {
+  margin-right: 6px;
 }
 
 .pagination__next {
@@ -2131,6 +2168,43 @@ html:not(.js) .js-only {
   text-transform: uppercase;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.topic-feed-link {
+  margin: -4px 0 14px;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.02em;
+}
+
+.topic-feed-link svg,
+.topic-feeds__list svg {
+  vertical-align: -1px;
+}
+
+.topic-feeds {
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+
+.topic-feeds p {
+  max-width: 64ch;
+  margin-top: 8px;
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.topic-feeds__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
 }
 
 .topic-row:hover .topic-row__count {

@@ -1,6 +1,6 @@
 -- Read-only operating metrics for docs/metrics.md. SELECT statements only.
 -- Run: npx wrangler d1 execute understory --remote --config wrangler.jsonc --json --command "$(cat scripts/metrics.sql)"
--- Results come back in statement order (1-8).
+-- Results come back in statement order (1-9).
 
 -- 1. Articles by pipeline status.
 SELECT status, COUNT(*) AS articles FROM articles GROUP BY status ORDER BY articles DESC;
@@ -68,3 +68,12 @@ SELECT kind,
        ROUND(MAX(CASE WHEN rank = (total * 95 + 99) / 100 THEN seconds END), 1) AS p95_s,
        ROUND(MAX(seconds), 1) AS max_s
 FROM finished GROUP BY kind ORDER BY kind;
+
+-- 9. Grounding warnings: model revisions that state a figure the source snapshot never states
+--    (provenance.groundingWarnings, recorded since prompt explain-2). Measure before GROUNDING_ENFORCE_FIGURES.
+SELECT prompt_version,
+       COUNT(*) AS revisions,
+       SUM(CASE WHEN json_array_length(json_extract(provenance_json, '$.groundingWarnings')) > 0 THEN 1 ELSE 0 END) AS with_figure_warnings
+FROM explanation_revisions
+WHERE json_extract(provenance_json, '$.origin') = 'workers-ai'
+GROUP BY prompt_version ORDER BY prompt_version;

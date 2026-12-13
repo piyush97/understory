@@ -73,8 +73,9 @@ Codes: `invalid_api_key` (401), `payment_required` (402), `invalid_topic` /
 
 1. `GET /api/v1/changes?after=lastSequence`.
 2. Fetch changed articles by `article_id`, or a specific revision for audit.
-3. Store `next_after` and repeat. A future `withdrawn` change means stop serving
-   that article and retitle your local copy.
+3. Store `next_after` and repeat. A `withdrawn` change means stop serving that
+   article: it is gone from the list and article routes, and its revisions are no
+   longer served by the revision route.
 
 ## Provisioning
 

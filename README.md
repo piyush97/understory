@@ -13,7 +13,8 @@ The public side is read-only and fully server-rendered. Explanations are generat
 - Workers AI (`@cf/google/gemma-4-26b-a4b-it`)
 - Cron Triggers for discovery
 - Workers Static Assets for CSS, client-side bookmarks, fonts, and icons
-- D1 FTS5 full-text search over published explainers at `/search`
+- D1 FTS5 full-text search over published explainers at `/search`, ranked by BM25 with title and dek matches weighted over the body, with a newest-first option and 20 results per page (up to 10 pages)
+- RSS at `/feed.xml` (newest 50 explainers) and one feed per topic at `/feed.xml?topic=<id>`, linked from each topic page and listed on `/topics`
 
 Two Workers share one D1 database:
 
@@ -125,6 +126,8 @@ Enforcement and backfill are owner rollout steps, in this order:
 
 Existing published sheets stay as they are. Any noindex, unpublish, or regeneration is a separate owner decision.
 
+A failed article gets one more pass. Once per UTC day after 12:00, the cron re-queues up to `RETRY_FAILED_PER_DAY` failed articles (production: 10, maximum 25, unset or 0 turns it off), oldest first, with a fresh extract job. The source is fetched again, and the selection gate, duplicate check, budget, and validation apply as for a new article. A job keyed `retry:<article id>` caps each article at one retry. Articles with any revision (a human rejection or a withdrawal) and articles with a pending, running, or deferred job are never retried. The editorial desk shows how many failed articles are eligible and can queue 1 to 50 of them at once.
+
 The daily budget defaults to 8,000 neurons; both production Workers configure 9,000, the shared hard cap, with roughly 500 neurons reserved per attempt. The pipeline stops before exceeding the reservation budget and defers jobs to the next UTC day. Set `DAILY_NEURON_BUDGET="0"` to pause generation entirely without breaking reading. The authenticated editorial desk shows pending, running, deferred and failed job counts, the latest 10 failed/deferred jobs with safe error categories, and today's UTC used, reserved and remaining neurons. Telemetry errors do not block editorial review; raw errors and job payloads are never displayed.
 
 ## Content and editorial rules
@@ -133,6 +136,10 @@ The daily budget defaults to 8,000 neurons; both production Workers configure 9,
 - Public seed snapshots contain two or three short quotations and the canonical link per source. Runtime extraction stores a larger, bounded private snapshot for generation/review; it is not served through public routes. No automatic retention/deletion policy is implemented. `npm run storage:audit` and `npm run storage:retention -- --local|--remote [--json] [--days <n>] [--limit <n>]` are both read-only: they preview snapshot, superseded-revision, and finished-job cleanup candidates. Neither deletes anything and both reject write flags; deletion remains manual and separately approved after a D1 backup.
 - Generated content must cite source ids. Citations that point nowhere are rejected before review.
 - Sources can only use URLs found in the extracted page or the original canonical URL. The validator rejects invented URLs.
+- Readers can report a problem from every explainer. With `CORRECTIONS_URL` set (production: the repository's GitHub "new issue" URL), the sheet record links a prefilled issue naming the page, the revision id, and the original article. Unset hides the link.
+- The editorial desk can withdraw a published explainer by slug or URL with a required reason. The published revision becomes `rejected` with the reason on record, the article leaves pages, search, feeds, and the API, the change feed records `withdrawn`, and the publication version moves so cached pages refresh. A withdrawn article is not retried automatically.
+- Quote blocks must appear word for word in the source snapshot (case, typographic quotes, and whitespace are normalized; `...` elisions are allowed). A quote the source does not contain is rejected, and the repair attempt tells the model to quote exactly or paraphrase.
+- Measured figures (percentages, multipliers, durations, sizes, rates, scale words such as "million", and bare numbers of four or more digits) are compared against the numbers in the source snapshot. By default a figure the source never states is recorded in the revision's provenance as `groundingWarnings` and the revision still publishes. Set `GROUNDING_ENFORCE_FIGURES="true"` on the pipeline to reject those generations instead. Measure the warning rate first (`scripts/metrics.sql`, query 9): the seed fixtures show that hand-written explainers often use figures from parts of the post the snapshot excerpt does not contain.
 - Diagrams are graph JSON rendered to deterministic SVG. The model never supplies SVG or JavaScript.
 - The reader can always reach the original article. Understory does not reproduce the full text.
 - `/about` states the editorial policy in public.

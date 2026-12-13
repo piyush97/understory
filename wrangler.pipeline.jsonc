@@ -43,6 +43,7 @@
     "DAILY_NEURON_BUDGET": "9000",
     "AUTO_PUBLISH": "true",
     "SELECTION_ENFORCE": "true",
+    "RETRY_FAILED_PER_DAY": "10",
     "DISCOVERY_URL": "https://engineeringblogs.xyz/",
     "OPML_URL": "https://engineeringblogs.xyz/engblogs.opml"
   },

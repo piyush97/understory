@@ -10,7 +10,8 @@ import { FeedItem } from "../components/feed-item";
 import { LeadStory } from "../components/lead";
 import { parseExplanation } from "../lib/content";
 import { formatDate } from "../lib/format";
-import { IconArrowRight } from "../components/icons";
+import { IconArrowRight, IconRss } from "../components/icons";
+import { topicFeedPath } from "./meta";
 import { renderNotFound } from "./not-found";
 
 export async function renderFeed(c: Context<AppEnv>) {
@@ -63,6 +64,7 @@ export async function renderFeed(c: Context<AppEnv>) {
       site={site}
       siteUrl={c.env.SITE_URL}
       active={topicId ? null : "index"}
+      feeds={topic ? [{ title: `Understory: ${topic.label}`, href: topicFeedPath(topic.id) }] : undefined}
       jsonLd={
         topic
           ? {
@@ -148,6 +150,13 @@ export async function renderFeed(c: Context<AppEnv>) {
               {topic?.description ?? "Newest first"}
             </span>
           </div>
+          {topic ? (
+            <p class="topic-feed-link">
+              <a class="text-link" href={topicFeedPath(topic.id)}>
+                <IconRss size={13} /> Follow {topic.label} by RSS
+              </a>
+            </p>
+          ) : null}
 
           {items.length > 0 ? (
             <div class="feed-list">

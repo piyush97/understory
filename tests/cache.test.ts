@@ -175,6 +175,19 @@ describe("cachePage key", () => {
     expect(url.searchParams.has("x")).toBe(false);
     expect(url.searchParams.get("__v")).toBe("7");
   });
+
+  it("keeps the search query, sort, and page so each result page caches separately", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    const cachePage = await load();
+    const keys = stubCache();
+    await cachePage(ctx("https://x.test/search?q=kafka"), 60, () => new Response("a"));
+    await cachePage(ctx("https://x.test/search?q=kafka&sort=newest"), 60, () => new Response("a"));
+    await cachePage(ctx("https://x.test/search?q=kafka&sort=newest&page=2"), 60, () => new Response("a"));
+    expect(new Set(keys).size).toBe(3);
+    const url = new URL(keys[2]!);
+    expect(url.searchParams.get("sort")).toBe("newest");
+    expect(url.searchParams.get("page")).toBe("2");
+  });
 });
 
 describe("cachePage article key", () => {

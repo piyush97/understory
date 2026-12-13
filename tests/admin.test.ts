@@ -13,9 +13,12 @@ const db = vi.hoisted(() => ({
   listRecentSkippedArticles: vi.fn(async (): Promise<SkippedArticle[]> => []),
   getPipelineStatus: vi.fn(),
   rejectRevision: vi.fn(),
+  countRetryableFailedArticles: vi.fn(async () => 0),
+  retryFailedArticles: vi.fn(async (): Promise<string[]> => []),
 }));
 vi.mock("../src/infrastructure/db", () => ({
   ...db,
+  MAX_FAILED_RETRIES_PER_RUN: 50,
   getSiteState: vi.fn(async () => ({ published: 1, sources: 1, topics: 0, inReview: 0, publicationVersion: "1" })),
   getPublicationVersion: vi.fn(async () => "1"),
 }));
@@ -191,6 +194,70 @@ describe("admin skipped list", () => {
     const { document } = parseHTML(await (await request()).text());
     const cells = document.querySelectorAll('[aria-labelledby="skipped-title"] .admin-table__row > [role=cell]');
     expect(cells[3]?.querySelector(".admin-table__value")?.textContent).toBe("No reason recorded");
+  });
+});
+
+describe("admin failed-article retry", () => {
+  function post(body: Record<string, string>, origin = "https://example.com") {
+    return app.fetch(
+      new Request("https://example.com/admin/discover", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: "Bearer test-token",
+          origin,
+        },
+        body: new URLSearchParams(body).toString(),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+  }
+
+  it("shows the eligible count and a bounded retry form", async () => {
+    db.countRetryableFailedArticles.mockResolvedValue(27);
+    const { document } = parseHTML(await (await request()).text());
+    const section = document.querySelector('[aria-labelledby="retry-title"]');
+    expect(section?.textContent).toContain("27 failed articles are eligible for one more pass.");
+    const input = section?.querySelector('input[name="limit"]');
+    expect(input?.getAttribute("value")).toBe("10");
+    expect(input?.getAttribute("max")).toBe("50");
+    expect(section?.querySelector('input[name="action"]')?.getAttribute("value")).toBe("retry-failed");
+  });
+
+  it("hides the form when nothing is eligible and survives a count failure", async () => {
+    db.countRetryableFailedArticles.mockResolvedValue(0);
+    let section = parseHTML(await (await request()).text()).document.querySelector('[aria-labelledby="retry-title"]');
+    expect(section?.textContent).toContain("No failed articles are eligible for a retry.");
+    expect(section?.querySelector("form")).toBeNull();
+
+    db.countRetryableFailedArticles.mockRejectedValue(new Error("D1 down"));
+    const response = await request();
+    expect(response.status).toBe(200);
+    section = parseHTML(await response.text()).document.querySelector('[aria-labelledby="retry-title"]');
+    expect(section?.textContent).toContain("Failed-article count unavailable.");
+  });
+
+  it("queues the requested number and sends each new job to the pipeline", async () => {
+    const send = vi.fn(async () => undefined);
+    env.PIPELINE_QUEUE = { send } as unknown as Queue;
+    db.retryFailedArticles.mockResolvedValue(["job_retry_a", "job_retry_b"]);
+
+    const response = await post({ action: "retry-failed", limit: "2" });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/admin?retried=2");
+    expect(db.retryFailedArticles).toHaveBeenCalledWith(database.db, 2);
+    expect(send.mock.calls).toEqual([[{ kind: "job", jobId: "job_retry_a" }], [{ kind: "job", jobId: "job_retry_b" }]]);
+  });
+
+  it("rejects out-of-range limits and cross-origin posts without queueing", async () => {
+    for (const limit of ["0", "51", "ten", ""]) {
+      const response = await post({ action: "retry-failed", limit });
+      expect(response.headers.get("location")).toBe("/admin?retried=invalid");
+    }
+    expect((await post({ action: "retry-failed", limit: "5" }, "https://evil.example")).status).toBe(403);
+    expect(db.retryFailedArticles).not.toHaveBeenCalled();
   });
 });
 

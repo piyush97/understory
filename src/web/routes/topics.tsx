@@ -2,8 +2,9 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../shared/env";
 import { cachedTopics } from "../lib/cache";
 import { Layout } from "../components/layout";
-import { IconArrowRight } from "../components/icons";
+import { IconArrowRight, IconRss } from "../components/icons";
 import { plural } from "../lib/format";
+import { topicFeedPath } from "./meta";
 
 export async function renderTopics(c: Context<AppEnv>) {
   const allTopics = await cachedTopics(c);
@@ -46,6 +47,27 @@ export async function renderTopics(c: Context<AppEnv>) {
             </a>
           ))}
         </div>
+
+        {topics.length > 0 ? (
+          <section class="topic-feeds" aria-labelledby="topic-feeds-title">
+            <h2 id="topic-feeds-title" class="field-label">
+              Follow a topic by RSS
+            </h2>
+            <p>
+              Every topic has its own feed of the newest 50 explainers. The{" "}
+              <a class="text-link" href="/feed.xml">site feed</a> carries all of them.
+            </p>
+            <ul class="topic-feeds__list">
+              {topics.map((topic) => (
+                <li>
+                  <a class="text-link" href={topicFeedPath(topic.id)}>
+                    <IconRss size={12} /> {topic.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         <p class="page-note">
           Only topics with at least one published sheet are listed. A new subject appears after

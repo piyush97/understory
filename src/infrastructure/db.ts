@@ -184,11 +184,16 @@ const FTS_KEYWORDS = new Set(["and", "or", "not", "near"]);
  * characters cannot match a prefix index and are dropped, which also makes an
  * empty or one-character query return no rows.
  */
-export async function searchArticles(
-  db: D1Database,
-  query: string,
-  limit = 20,
-): Promise<ArticleWithSource[]> {
+export type SearchSort = "relevance" | "newest";
+export const SEARCH_PAGE_SIZE = 20;
+export const SEARCH_MAX_PAGE = 10;
+
+// bm25() weights follow the search_index column order:
+// article_id, slug (both UNINDEXED), title, dek, body. A title hit outranks a
+// dek hit, which outranks a passing mention in the body.
+const SEARCH_RANK = "bm25(search_index, 0.0, 0.0, 10.0, 4.0, 1.0)";
+
+function searchMatch(query: string): string | null {
   const terms = [
     ...new Set(
       (query.toLowerCase().match(SEARCH_TERM) ?? []).filter(
@@ -196,21 +201,67 @@ export async function searchArticles(
       ),
     ),
   ];
-  if (terms.length === 0) return [];
+  return terms.length === 0 ? null : terms.map((term) => `"${term}"*`).join(" AND ");
+}
 
-  const match = terms.map((term) => `"${term}"*`).join(" AND ");
-  const result = await db
-    .prepare(
-      `${ARTICLE_SELECT}
-       WHERE a.status = 'published'
-         AND a.id IN (SELECT article_id FROM search_index WHERE search_index MATCH ?)
-       ORDER BY a.published_at DESC, a.id DESC
-       LIMIT ?`,
-    )
-    .bind(match, Math.min(Math.max(limit, 1), 50))
-    .all<ArticleSourceRow>();
+/**
+ * One page of search results, best match first by default. Relevance is
+ * FTS5 bm25 with title and dek weighted over body; ties and the "newest"
+ * sort fall back to publication date. Pages are offset-based (a bm25 score
+ * is not a stable cursor) and capped at SEARCH_MAX_PAGE.
+ */
+export async function searchArticlePage(
+  db: D1Database,
+  query: string,
+  options: { page?: number; limit?: number; sort?: SearchSort } = {},
+): Promise<{ items: ArticleWithSource[]; total: number; hasMore: boolean }> {
+  const match = searchMatch(query);
+  if (!match) return { items: [], total: 0, hasMore: false };
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? SEARCH_PAGE_SIZE), 1), 50);
+  const page = Math.min(Math.max(Math.trunc(options.page ?? 1), 1), SEARCH_MAX_PAGE);
+  const order = options.sort === "newest"
+    ? "a.published_at DESC, a.id DESC"
+    : "h.score ASC, a.published_at DESC, a.id DESC";
 
-  return (result.results ?? []).map(mapArticleWithSource);
+  const [rows, count] = await Promise.all([
+    db
+      .prepare(
+        `WITH h AS (
+           SELECT article_id, ${SEARCH_RANK} AS score
+           FROM search_index WHERE search_index MATCH ?
+         )
+         SELECT a.*, s.name AS source_name, s.site_url AS source_site_url, s.host AS source_host,
+                t.label AS topic_label
+         FROM h
+         JOIN articles a ON a.id = h.article_id
+         JOIN sources s ON s.id = a.source_id
+         LEFT JOIN topics t ON t.id = a.topic_id
+         WHERE a.status = 'published'
+         ORDER BY ${order}
+         LIMIT ? OFFSET ?`,
+      )
+      .bind(match, limit + 1, (page - 1) * limit)
+      .all<ArticleSourceRow>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS total FROM articles a
+         WHERE a.status = 'published'
+           AND a.id IN (SELECT article_id FROM search_index WHERE search_index MATCH ?)`,
+      )
+      .bind(match)
+      .first<{ total: number }>(),
+  ]);
+  const records = (rows.results ?? []).map(mapArticleWithSource);
+  const hasMore = records.length > limit && page < SEARCH_MAX_PAGE;
+  return { items: records.slice(0, limit), total: count?.total ?? 0, hasMore };
+}
+
+export async function searchArticles(
+  db: D1Database,
+  query: string,
+  limit = SEARCH_PAGE_SIZE,
+): Promise<ArticleWithSource[]> {
+  return (await searchArticlePage(db, query, { limit })).items;
 }
 
 export async function listPendingArticles(
@@ -506,6 +557,8 @@ export async function getPipelineStatus(db: D1Database, now = new Date()) {
         j.updated_at AS updatedAt,
         CASE
           WHEN LOWER(j.last_error) LIKE '%budget%' THEN 'AI budget exhausted'
+          WHEN LOWER(j.last_error) LIKE '%not in the source excerpt%'
+            OR LOWER(j.last_error) LIKE '%quote does not appear%' THEN 'Not grounded in source'
           WHEN LOWER(j.last_error) LIKE '%validat%' THEN 'Validation failed'
           WHEN LOWER(j.last_error) LIKE '%malformed%' THEN 'Malformed model output'
           WHEN LOWER(j.last_error) LIKE '%fetch%' OR LOWER(j.last_error) LIKE '%extract%' THEN 'Source retrieval failed'
@@ -966,6 +1019,56 @@ export async function rejectRevision(
   return (results[0]?.meta.changes ?? 0) > 0;
 }
 
+/**
+ * Take a published explainer down. The published revision becomes rejected
+ * with the editor's note, the article leaves every public surface (pages,
+ * search, feeds, API), the API change feed records a 'withdrawn' event, and
+ * the publication version moves so cached pages refresh. The article is
+ * marked failed with a revision on file, so the failed-article retry never
+ * brings it back; a new snapshot or a manual decision is needed for that.
+ * Every statement is gated on this transaction's review row.
+ */
+export async function withdrawArticle(
+  db: D1Database,
+  slug: string,
+  reviewer: string,
+  note: string,
+): Promise<{ articleId: string; slug: string } | null> {
+  const now = new Date().toISOString();
+  const reviewId = crypto.randomUUID();
+  const article = `(SELECT r.article_id FROM reviews v JOIN explanation_revisions r ON r.id = v.revision_id WHERE v.id = ?)`;
+  const results = await db.batch([
+    db.prepare(`INSERT INTO reviews (id, revision_id, decision, note, reviewer, created_at)
+      SELECT ?, a.published_revision_id, 'rejected', ?, ?, ?
+      FROM articles a
+      JOIN explanation_revisions r ON r.id = a.published_revision_id AND r.status = 'published'
+      WHERE a.slug = ? AND a.status = 'published'`)
+      .bind(reviewId, note, reviewer, now, slug),
+    db.prepare(`UPDATE explanation_revisions
+      SET status = 'rejected', reviewed_at = ?, reviewed_by = ?, review_note = ?
+      WHERE id = (SELECT revision_id FROM reviews WHERE id = ?) AND status = 'published'`)
+      .bind(now, reviewer, `Withdrawn: ${note}`, reviewId),
+    db.prepare(`UPDATE articles
+      SET status = 'failed', published_revision_id = NULL, last_error = ?, updated_at = ?
+      WHERE id = ${article}`)
+      .bind(`Withdrawn: ${note}`.slice(0, 500), now, reviewId),
+    db.prepare(`DELETE FROM search_index WHERE article_id = ${article}`).bind(reviewId),
+    db.prepare(`INSERT INTO api_changes (article_id, revision_id, type, occurred_at)
+      SELECT r.article_id, r.id, 'withdrawn', ?
+      FROM reviews v JOIN explanation_revisions r ON r.id = v.revision_id WHERE v.id = ?`)
+      .bind(now, reviewId),
+    db.prepare(`UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
+      WHERE key = 'publication_version' AND EXISTS (SELECT 1 FROM reviews WHERE id = ?)`)
+      .bind(reviewId),
+  ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) return null;
+  const row = await db
+    .prepare(`SELECT r.article_id FROM reviews v JOIN explanation_revisions r ON r.id = v.revision_id WHERE v.id = ?`)
+    .bind(reviewId)
+    .first<{ article_id: string }>();
+  return row ? { articleId: row.article_id, slug } : null;
+}
+
 export async function getPublicationVersion(db: D1Database): Promise<string> {
   const row = await db.prepare("SELECT value FROM meta WHERE key = 'publication_version'").first<{ value: string }>();
   return row?.value ?? "0";
@@ -1263,6 +1366,60 @@ export type ArticleSelection = {
   reason: string | null;
   duplicateOf: string | null;
 };
+
+// A failed article qualifies for one automatic retry when nothing about it
+// needs a person: no revision exists (a human rejection or a withdrawal
+// leaves one), no job is in flight, and it was never retried before.
+const RETRYABLE_FAILED_SQL = `a.status = 'failed' AND a.published_revision_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM explanation_revisions r WHERE r.article_id = a.id)
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.article_id = a.id
+    AND (j.state IN ('pending', 'running', 'deferred') OR j.idempotency_key = 'retry:' || a.id))`;
+
+export const MAX_FAILED_RETRIES_PER_RUN = 50;
+
+export async function countRetryableFailedArticles(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS count FROM articles a WHERE ${RETRYABLE_FAILED_SQL}`)
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
+/**
+ * Re-queue up to `limit` failed articles, oldest first, with a fresh extract
+ * job: the source is fetched again and the selection gate, budget, and
+ * validation all apply as for a new article. The retry job's idempotency key
+ * ('retry:<article id>') caps every article at one retry. Returns the new job
+ * ids so the caller can enqueue them; the ready-job sweep picks up any that
+ * are not sent.
+ */
+export async function retryFailedArticles(
+  db: D1Database,
+  limit: number,
+  now = new Date(),
+): Promise<string[]> {
+  const bounded = Math.min(Math.max(Math.trunc(limit), 0), MAX_FAILED_RETRIES_PER_RUN);
+  if (bounded === 0) return [];
+  const stamp = now.toISOString();
+  await db.batch([
+    db.prepare(`INSERT INTO jobs (id, kind, article_id, payload_json, idempotency_key, next_run_at)
+      SELECT 'job_retry_' || a.id, 'extract', a.id, '{"reason":"retry-failed"}', 'retry:' || a.id, ?
+      FROM articles a WHERE ${RETRYABLE_FAILED_SQL}
+      ORDER BY a.published_at ASC, a.id ASC LIMIT ?
+      ON CONFLICT (idempotency_key) DO NOTHING`)
+      .bind(stamp, bounded),
+    db.prepare(`UPDATE articles SET status = 'discovered', last_error = NULL, updated_at = ?
+      WHERE status = 'failed' AND published_revision_id IS NULL
+        AND EXISTS (SELECT 1 FROM jobs j WHERE j.idempotency_key = 'retry:' || articles.id
+          AND j.state = 'pending' AND j.next_run_at = ?)`)
+      .bind(stamp, stamp),
+  ]);
+  const queued = await db
+    .prepare(`SELECT id FROM jobs WHERE kind = 'extract' AND state = 'pending'
+      AND idempotency_key LIKE 'retry:%' AND next_run_at = ? ORDER BY id`)
+    .bind(stamp)
+    .all<{ id: string }>();
+  return (queued.results ?? []).map((row) => row.id);
+}
 
 export async function setArticleStatus(
   db: D1Database,
