@@ -7,6 +7,7 @@ import {
   type ValidationIssue,
 } from "../domain/explanation";
 import { buildGenerationMessages, VALID_CITE_IDS_TEXT, type GenerationMaterial } from "./prompt";
+import { checkGrounding } from "./grounding";
 import { bool } from "../shared/env";
 
 const EXPLANATION_JSON_SCHEMA = toGrammarSchema(explanationSchema.toJSONSchema());
@@ -43,6 +44,8 @@ export type GenerationAttempt = {
   retryable?: boolean;
   /** The output hit the token limit: re-prompting with the same max_tokens cannot fix it. */
   truncated?: boolean;
+  /** Figures the source never states, recorded but not rejected unless GROUNDING_ENFORCE_FIGURES is on. */
+  warnings?: ValidationIssue[];
 };
 
 export async function attemptGeneration(
@@ -50,8 +53,9 @@ export async function attemptGeneration(
   model: string,
   material: GenerationMaterial,
   previous: { rawText: string; issues: ValidationIssue[] } | null,
-  env?: { AI_STUB?: string },
+  env?: { AI_STUB?: string; GROUNDING_ENFORCE_FIGURES?: string },
 ): Promise<GenerationAttempt> {
+  const enforceFigures = bool(env?.GROUNDING_ENFORCE_FIGURES);
   const messages = buildGenerationMessages(material);
   if (previous) {
     messages.push({
@@ -117,7 +121,8 @@ Issues:\n${previous.issues
     const repaired = stripUnknownCites(parsed);
     const repairedValidation = validateExplanation(repaired);
     if (repairedValidation.ok) {
-      const semanticIssues = checkEditorialRules(repairedValidation.value, material);
+      const review = reviewExplanation(repairedValidation.value, material, enforceFigures);
+      const semanticIssues = review.issues;
       if (semanticIssues.length > 0) {
         return {
           ok: false,
@@ -136,6 +141,7 @@ Issues:\n${previous.issues
         issues: [],
         rawText,
         usage: toTokenUsage(output.usage),
+        warnings: review.warnings,
       };
     }
 
@@ -150,7 +156,8 @@ Issues:\n${previous.issues
     };
   }
 
-  const semanticIssues = checkEditorialRules(validation.value, material);
+  const review = reviewExplanation(validation.value, material, enforceFigures);
+  const semanticIssues = review.issues;
   if (semanticIssues.length > 0) {
     return {
       ok: false,
@@ -169,6 +176,7 @@ Issues:\n${previous.issues
     issues: [],
     rawText,
     usage: toTokenUsage(output.usage),
+    warnings: review.warnings,
   };
 }
 
@@ -318,7 +326,32 @@ function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/**
+ * Editorial rules plus source grounding. A quote block that is not in the
+ * source is always an issue. Figures the source never states are issues only
+ * when enforceFigures is set; otherwise they come back as warnings so they can
+ * be recorded in provenance and measured before enforcement.
+ */
+export function reviewExplanation(
+  explanation: Explanation,
+  material: GenerationMaterial,
+  enforceFigures = false,
+): { issues: ValidationIssue[]; warnings: ValidationIssue[] } {
+  const grounding = checkGrounding(explanation, material.snapshot);
+  const issues = [...structuralIssues(explanation, material), ...grounding.quotes];
+  if (enforceFigures) return { issues: [...issues, ...grounding.figures], warnings: [] };
+  return { issues, warnings: grounding.figures };
+}
+
 export function checkEditorialRules(
+  explanation: Explanation,
+  material: GenerationMaterial,
+  options: { enforceFigures?: boolean } = {},
+): ValidationIssue[] {
+  return reviewExplanation(explanation, material, options.enforceFigures).issues;
+}
+
+function structuralIssues(
   explanation: Explanation,
   material: GenerationMaterial,
 ): ValidationIssue[] {

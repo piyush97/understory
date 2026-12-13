@@ -506,6 +506,8 @@ export async function getPipelineStatus(db: D1Database, now = new Date()) {
         j.updated_at AS updatedAt,
         CASE
           WHEN LOWER(j.last_error) LIKE '%budget%' THEN 'AI budget exhausted'
+          WHEN LOWER(j.last_error) LIKE '%not in the source excerpt%'
+            OR LOWER(j.last_error) LIKE '%quote does not appear%' THEN 'Not grounded in source'
           WHEN LOWER(j.last_error) LIKE '%validat%' THEN 'Validation failed'
           WHEN LOWER(j.last_error) LIKE '%malformed%' THEN 'Malformed model output'
           WHEN LOWER(j.last_error) LIKE '%fetch%' OR LOWER(j.last_error) LIKE '%extract%' THEN 'Source retrieval failed'

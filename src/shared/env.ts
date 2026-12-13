@@ -17,6 +17,8 @@ export type Bindings = {
   DAILY_NEURON_BUDGET?: string;
   AUTO_PUBLISH?: string;
   SELECTION_ENFORCE?: string;
+  /** "true" rejects generations that state figures the source does not. Default: record only. */
+  GROUNDING_ENFORCE_FIGURES?: string;
   DISCOVERY_URL?: string;
   OPML_URL?: string;
   REQUIRE_ACCESS_JWT?: string;

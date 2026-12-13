@@ -482,6 +482,7 @@ export async function runGenerateJob(env: Bindings, job: Job): Promise<RunResult
     sourceSnapshotId: snapshotId,
     sourceHash: null,
     usage: generation.usage,
+    ...(generation.warnings?.length ? { groundingWarnings: generation.warnings } : {}),
     materialLinks: links.map((link) => link.url),
     ...(autoPublish ? { reviewedBy: reviewer } : {}),
     editorial: autoPublish

@@ -1,7 +1,7 @@
 import { TOPIC_SEEDS } from "../content/topics";
 import type { SourceSnapshot } from "../domain/source";
 
-export const PROMPT_VERSION = "explain-1";
+export const PROMPT_VERSION = "explain-2";
 export const SCHEMA_VERSION = "1";
 
 /** Source ids the model may use in a cite. Any other cite value is rejected. */
@@ -140,6 +140,8 @@ REQUIREMENTS
 8. topic: exactly one id from the allowed list.
 9. Prose: no em dashes, no en dashes, no rhetorical questions, no "not just X but Y", no "in conclusion", no marketing superlatives, no bolded label fragments, no bullet that is only a label. Use plain verbs and specific nouns. Vary sentence length.
 10. Do not repeat the same point in the dek, oneSentence, and tldr. Each piece of the summary adds a different fact.
+11. A quote block copies the source excerpt word for word. If you cannot quote exactly, paraphrase in a paragraph instead.
+12. Every percentage, multiplier, duration, size, rate, or large count must appear in the source excerpt. Do not compute, round, or estimate new figures.
 
 Return the JSON object now.`;
 }
