@@ -35,6 +35,23 @@ export function IconArrowRight({ size = 16, class: className }: IconProps) {
   );
 }
 
+export function IconRss({ size = 14, class: className }: IconProps) {
+  return (
+    <svg
+      class={className}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M3 7.5a5.5 5.5 0 015.5 5.5M3 3a10 10 0 0110 10" stroke="currentColor" stroke-width="1.4" />
+      <circle cx="3.75" cy="12.25" r="1.25" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function IconArrowLeft({ size = 16, class: className }: IconProps) {
   return (
     <svg

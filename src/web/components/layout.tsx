@@ -17,6 +17,8 @@ type LayoutProps = {
   bodyClass?: string;
   ogType?: "website" | "article";
   jsonLd?: Record<string, unknown>;
+  /** Extra RSS feeds for this page, announced next to the site feed. */
+  feeds?: Array<{ title: string; href: string }>;
 };
 
 const NAV: Array<{ id: Exclude<ActiveNav, null>; label: string; href: string }> = [
@@ -40,6 +42,7 @@ export function Layout({
   bodyClass = "",
   ogType = "website",
   jsonLd,
+  feeds,
 }: LayoutProps) {
   const fullTitle = title === "Understory" ? title : `${title} · Understory`;
   const canonical = new URL(path, siteUrl.endsWith("/") ? siteUrl : `${siteUrl}/`).toString();
@@ -74,6 +77,9 @@ export function Layout({
         <meta name="twitter:description" content={description} />
         <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
         <link rel="alternate" type="application/rss+xml" title="Understory" href="/feed.xml" />
+        {(feeds ?? []).map((feed) => (
+          <link rel="alternate" type="application/rss+xml" title={feed.title} href={feed.href} />
+        ))}
         <link rel="alternate" type="text/plain" title="Understory for language models" href="/llms.txt" />
         <link rel="preload" href="/assets/fonts/barlow-condensed-600.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
         <link rel="preload" href="/assets/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin="anonymous" />

@@ -8,6 +8,7 @@ import {
 } from "../../infrastructure/db";
 import type { Block, Inline } from "../../domain/explanation";
 import { absoluteUrl } from "../lib/format";
+import { TOPIC_SEEDS } from "../../content/topics";
 import { parseExplanation } from "../lib/content";
 
 function escapeXml(value: string): string {
@@ -70,8 +71,21 @@ ${urls
   return c.body(body, 200, { "Content-Type": "application/xml; charset=utf-8" });
 }
 
+export function topicFeedPath(topicId: string): string {
+  return `/feed.xml?topic=${encodeURIComponent(topicId)}`;
+}
+
+/**
+ * The site RSS feed, or one topic's feed with ?topic=<id>. An unknown topic
+ * is a 404 before any query, like the topic filter on the index.
+ */
 export async function renderFeedXml(c: Context<AppEnv>) {
-  const page = await listFeedPage(c.env.DB, { limit: 50 });
+  const topicId = c.req.query("topic")?.trim() || null;
+  const topic = topicId ? TOPIC_SEEDS.find((item) => item.id === topicId) ?? null : null;
+  if (topicId && !topic) {
+    return c.text("Unknown topic. See /topics for the list.", 404, { "Cache-Control": "no-store" });
+  }
+  const page = await listFeedPage(c.env.DB, { limit: 50, topic: topic?.id ?? null });
   const items = page.items
     .map((article) => {
       const url = absoluteUrl(c.env.SITE_URL, `/articles/${article.slug}`);
@@ -89,12 +103,19 @@ export async function renderFeedXml(c: Context<AppEnv>) {
     })
     .join("\n");
 
+  const channelTitle = topic ? `Understory: ${topic.label}` : "Understory";
+  const channelLink = absoluteUrl(c.env.SITE_URL, topic ? `/?topic=${encodeURIComponent(topic.id)}` : "/");
+  const selfLink = absoluteUrl(c.env.SITE_URL, topic ? topicFeedPath(topic.id) : "/feed.xml");
+  const channelDescription = topic
+    ? `${topic.label} explainers from Understory. ${topic.description}`
+    : "Engineering blogs, explained. Explainers with context, diagrams, and cited sources.";
   const body = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>Understory</title>
-    <link>${escapeXml(absoluteUrl(c.env.SITE_URL, "/"))}</link>
-    <description>Engineering blogs, explained. Reviewed explainers with context, diagrams, and sources.</description>
+    <title>${escapeXml(channelTitle)}</title>
+    <link>${escapeXml(channelLink)}</link>
+    <atom:link href="${escapeXml(selfLink)}" rel="self" type="application/rss+xml" />
+    <description>${escapeXml(channelDescription)}</description>
     <language>en</language>
     <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
 ${items}

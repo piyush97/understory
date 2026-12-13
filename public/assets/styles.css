@@ -2170,6 +2170,43 @@ html:not(.js) .js-only {
   white-space: nowrap;
 }
 
+.topic-feed-link {
+  margin: -4px 0 14px;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.02em;
+}
+
+.topic-feed-link svg,
+.topic-feeds__list svg {
+  vertical-align: -1px;
+}
+
+.topic-feeds {
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+
+.topic-feeds p {
+  max-width: 64ch;
+  margin-top: 8px;
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.topic-feeds__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+}
+
 .topic-row:hover .topic-row__count {
   color: var(--redline);
 }
