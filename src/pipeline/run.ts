@@ -40,12 +40,13 @@ import {
   reserveBudget,
   renewJobLease,
   requeueDuplicates,
+  retryFailedArticles,
   saveSnapshot,
   setArticleStatus,
   setMeta,
   upsertSource,
 } from "../infrastructure/db";
-import { bool, dailyNeuronBudget, type Bindings, type QueueMessage } from "../shared/env";
+import { bool, dailyNeuronBudget, retryFailedPerDay, type Bindings, type QueueMessage } from "../shared/env";
 import { fetchPublicText, PublicFetchError } from "../shared/fetch";
 import { pingIndexNow } from "../shared/indexnow";
 import { parseDiscoveryHtml } from "./discovery";
@@ -60,6 +61,8 @@ const MIN_SOURCE_WORDS = 220;
 const FEED_EXTRACTOR_VERSION = "feed-description-1";
 const DISCOVERY_START_HOUR_UTC = 0;
 const DISCOVERY_START_MINUTE_UTC = 15;
+// Midday, so the 00:15 discovery batch has first claim on the day's budget.
+const FAILED_RETRY_HOUR_UTC = 12;
 
 export type RunResult = {
   ok: boolean;
@@ -587,6 +590,8 @@ export async function runScheduled(env: Bindings, now = new Date()): Promise<voi
     await setMeta(env.DB, "last_discovery_enqueued_at", now.toISOString());
   }
 
+  await retryFailedDaily(env, now);
+
   // Queue messages make each heavy step its own invocation. Duplicate messages
   // are harmless because claimJob is atomic. The sweep also terminal-fails
   // jobs killed mid-invocation and releases their stale AI budget holds.
@@ -618,6 +623,34 @@ export async function runScheduled(env: Bindings, now = new Date()): Promise<voi
         level: "error",
         service: "understory-pipeline",
         event: "burst_prune_failed",
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  }
+}
+
+/**
+ * Once per UTC day after FAILED_RETRY_HOUR_UTC, give up to
+ * RETRY_FAILED_PER_DAY failed articles one more pass through the pipeline.
+ * Off unless the variable is set. Runs before the ready-job sweep, which
+ * dispatches the new jobs; a failure is logged and never blocks that sweep.
+ */
+async function retryFailedDaily(env: Bindings, now: Date): Promise<void> {
+  const limit = retryFailedPerDay(env.RETRY_FAILED_PER_DAY);
+  if (limit === 0) return;
+  const boundaryMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), FAILED_RETRY_HOUR_UTC);
+  const last = Date.parse((await getMeta(env.DB, "last_failed_retry_at")) ?? "");
+  if (now.getTime() < boundaryMs || (Number.isFinite(last) && last >= boundaryMs)) return;
+  try {
+    await setMeta(env.DB, "last_failed_retry_at", now.toISOString());
+    // The ready-job sweep below sends the new jobs, a few per tick.
+    await retryFailedArticles(env.DB, limit, now);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        service: "understory-pipeline",
+        event: "failed_retry_error",
         message: error instanceof Error ? error.message : String(error),
       }),
     );

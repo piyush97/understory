@@ -6,11 +6,14 @@ import { verifyAccessJwt } from "../../shared/access";
 import { pingIndexNow } from "../../shared/indexnow";
 import {
   approveRevision,
+  countRetryableFailedArticles,
   getRevisionDetail,
+  MAX_FAILED_RETRIES_PER_RUN,
   getPipelineStatus,
   listRecentSkippedArticles,
   listReviewQueue,
   rejectRevision,
+  retryFailedArticles,
 } from "../../infrastructure/db";
 import {
   createApiKey,
@@ -83,10 +86,11 @@ export async function renderAdmin(
 
   const now = new Date();
   const periodStart = billingPeriodStart(now);
-  const [queue, skipped, pipeline, apiOrgs, apiKeys] = await Promise.all([
+  const [queue, skipped, pipeline, retryable, apiOrgs, apiKeys] = await Promise.all([
     listReviewQueue(c.env.DB),
     listRecentSkippedArticles(c.env.DB),
     getPipelineStatus(c.env.DB).catch(() => null),
+    countRetryableFailedArticles(c.env.DB).catch(() => null),
     listApiOrgSummaries(c.env.DB, periodStart).catch(() => null),
     listApiKeys(c.env.DB).catch(() => null),
   ]);
@@ -94,6 +98,7 @@ export async function renderAdmin(
   const site = c.get("site");
   const queued = c.req.query("queued") === "1";
   const rejected = c.req.query("rejected") === "1";
+  const retried = c.req.query("retried");
   const notice =
     options.notice ??
     (c.req.query("revoked") === "1"
@@ -137,6 +142,18 @@ export async function renderAdmin(
           <p class="admin-flash">Discovery message queued. The pipeline worker will pick it up.</p>
         ) : null}
         {rejected ? <p class="admin-flash">Revision rejected and logged.</p> : null}
+        {retried === "invalid" ? (
+          <p class="admin-flash admin-flash--error" role="status">
+            Retry between 1 and {MAX_FAILED_RETRIES_PER_RUN} articles at a time.
+          </p>
+        ) : null}
+        {retried !== undefined && /^\d+$/.test(retried) ? (
+          <p class="admin-flash" role="status">
+            {retried === "0"
+              ? "No failed articles were eligible for a retry."
+              : `${retried} failed ${retried === "1" ? "article" : "articles"} queued for another pass.`}
+          </p>
+        ) : null}
 
         <div class="admin-stats">
           <div>
@@ -195,6 +212,48 @@ export async function renderAdmin(
               ) : <p class="admin-help__fineprint">No failed or deferred jobs.</p>}
             </>
           ) : <p>Pipeline status unavailable. Refresh this page to retry; the review queue remains available.</p>}
+        </section>
+
+        <section class="admin-queue admin-retry" aria-labelledby="retry-title">
+          <div class="section-head">
+            <h2 id="retry-title">Failed articles</h2>
+          </div>
+          {retryable === null ? (
+            <p>Failed-article count unavailable. Refresh this page to retry.</p>
+          ) : (
+            <>
+              <p>
+                {retryable === 0
+                  ? "No failed articles are eligible for a retry."
+                  : `${retryable.toLocaleString("en-US")} failed ${retryable === 1 ? "article is" : "articles are"} eligible for one more pass.`}
+              </p>
+              <p class="admin-help__fineprint">
+                A retry fetches the source again and runs the selection gate, budget, and validation
+                as for a new article. Each article is retried at most once, oldest first. Articles
+                with a rejected or withdrawn revision are never retried automatically.
+              </p>
+              {retryable > 0 ? (
+                <form class="admin-action-form" method="post" action="/admin/discover">
+                  <input type="hidden" name="action" value="retry-failed" />
+                  <div>
+                    <label for="retry-limit">Articles to retry</label>
+                    <input
+                      id="retry-limit"
+                      name="limit"
+                      type="number"
+                      min={1}
+                      max={MAX_FAILED_RETRIES_PER_RUN}
+                      value={String(Math.min(10, retryable))}
+                      required
+                    />
+                  </div>
+                  <button class="button button--solid" type="submit">
+                    Retry failed articles
+                  </button>
+                </form>
+              ) : null}
+            </>
+          )}
         </section>
 
         <section class="admin-queue admin-api" aria-labelledby="api-title">
@@ -604,6 +663,7 @@ export async function handleDiscover(c: Context<AppEnv>) {
   const action = typeof body.action === "string" ? body.action : "";
   if (action === "mint-key") return mintApiKey(c, body);
   if (action === "revoke-key") return revokeKey(c, body);
+  if (action === "retry-failed") return retryFailed(c, body);
   await c.env.PIPELINE_QUEUE.send({ kind: "discover", reason: "admin" });
   return c.redirect("/admin?queued=1");
 }
@@ -654,6 +714,23 @@ async function revokeKey(c: Context<AppEnv>, body: Record<string, string | File>
   }
   const revoked = await revokeApiKey(c.env.DB, keyId, new Date());
   return c.redirect(`/admin?revoked=${revoked ? 1 : 0}`);
+}
+
+async function retryFailed(c: Context<AppEnv>, body: Record<string, string | File>) {
+  const raw = typeof body.limit === "string" ? body.limit.trim() : "";
+  const limit = Number.parseInt(raw, 10);
+  if (!/^\d+$/.test(raw) || limit < 1 || limit > MAX_FAILED_RETRIES_PER_RUN) {
+    return c.redirect("/admin?retried=invalid");
+  }
+  const jobIds = await retryFailedArticles(c.env.DB, limit);
+  for (const jobId of jobIds) {
+    try {
+      await c.env.PIPELINE_QUEUE.send({ kind: "job", jobId });
+    } catch {
+      // The pipeline's ready-job sweep picks up any job that was not sent.
+    }
+  }
+  return c.redirect(`/admin?retried=${jobIds.length}`);
 }
 
 export async function renderReview(c: Context<AppEnv>) {

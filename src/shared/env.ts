@@ -17,6 +17,8 @@ export type Bindings = {
   DAILY_NEURON_BUDGET?: string;
   AUTO_PUBLISH?: string;
   SELECTION_ENFORCE?: string;
+  /** Failed articles the daily cron re-queues once each, oldest first. Default 0 (off). */
+  RETRY_FAILED_PER_DAY?: string;
   /** "true" rejects generations that state figures the source does not. Default: record only. */
   GROUNDING_ENFORCE_FIGURES?: string;
   DISCOVERY_URL?: string;
@@ -47,4 +49,9 @@ export function bool(value: string | undefined): boolean {
 export function dailyNeuronBudget(value: string | undefined): number {
   const parsed = Number.parseInt(value ?? "8000", 10);
   return Number.isFinite(parsed) && parsed >= 0 ? Math.min(parsed, 9_000) : 8_000;
+}
+
+export function retryFailedPerDay(value: string | undefined): number {
+  const parsed = Number.parseInt(value ?? "0", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 25) : 0;
 }

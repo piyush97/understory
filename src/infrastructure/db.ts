@@ -1266,6 +1266,60 @@ export type ArticleSelection = {
   duplicateOf: string | null;
 };
 
+// A failed article qualifies for one automatic retry when nothing about it
+// needs a person: no revision exists (a human rejection or a withdrawal
+// leaves one), no job is in flight, and it was never retried before.
+const RETRYABLE_FAILED_SQL = `a.status = 'failed' AND a.published_revision_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM explanation_revisions r WHERE r.article_id = a.id)
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.article_id = a.id
+    AND (j.state IN ('pending', 'running', 'deferred') OR j.idempotency_key = 'retry:' || a.id))`;
+
+export const MAX_FAILED_RETRIES_PER_RUN = 50;
+
+export async function countRetryableFailedArticles(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS count FROM articles a WHERE ${RETRYABLE_FAILED_SQL}`)
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
+/**
+ * Re-queue up to `limit` failed articles, oldest first, with a fresh extract
+ * job: the source is fetched again and the selection gate, budget, and
+ * validation all apply as for a new article. The retry job's idempotency key
+ * ('retry:<article id>') caps every article at one retry. Returns the new job
+ * ids so the caller can enqueue them; the ready-job sweep picks up any that
+ * are not sent.
+ */
+export async function retryFailedArticles(
+  db: D1Database,
+  limit: number,
+  now = new Date(),
+): Promise<string[]> {
+  const bounded = Math.min(Math.max(Math.trunc(limit), 0), MAX_FAILED_RETRIES_PER_RUN);
+  if (bounded === 0) return [];
+  const stamp = now.toISOString();
+  await db.batch([
+    db.prepare(`INSERT INTO jobs (id, kind, article_id, payload_json, idempotency_key, next_run_at)
+      SELECT 'job_retry_' || a.id, 'extract', a.id, '{"reason":"retry-failed"}', 'retry:' || a.id, ?
+      FROM articles a WHERE ${RETRYABLE_FAILED_SQL}
+      ORDER BY a.published_at ASC, a.id ASC LIMIT ?
+      ON CONFLICT (idempotency_key) DO NOTHING`)
+      .bind(stamp, bounded),
+    db.prepare(`UPDATE articles SET status = 'discovered', last_error = NULL, updated_at = ?
+      WHERE status = 'failed' AND published_revision_id IS NULL
+        AND EXISTS (SELECT 1 FROM jobs j WHERE j.idempotency_key = 'retry:' || articles.id
+          AND j.state = 'pending' AND j.next_run_at = ?)`)
+      .bind(stamp, stamp),
+  ]);
+  const queued = await db
+    .prepare(`SELECT id FROM jobs WHERE kind = 'extract' AND state = 'pending'
+      AND idempotency_key LIKE 'retry:%' AND next_run_at = ? ORDER BY id`)
+    .bind(stamp)
+    .all<{ id: string }>();
+  return (queued.results ?? []).map((row) => row.id);
+}
+
 export async function setArticleStatus(
   db: D1Database,
   articleId: string,

@@ -125,6 +125,8 @@ Enforcement and backfill are owner rollout steps, in this order:
 
 Existing published sheets stay as they are. Any noindex, unpublish, or regeneration is a separate owner decision.
 
+A failed article gets one more pass. Once per UTC day after 12:00, the cron re-queues up to `RETRY_FAILED_PER_DAY` failed articles (production: 10, maximum 25, unset or 0 turns it off), oldest first, with a fresh extract job. The source is fetched again, and the selection gate, duplicate check, budget, and validation apply as for a new article. A job keyed `retry:<article id>` caps each article at one retry. Articles with any revision (a human rejection or a withdrawal) and articles with a pending, running, or deferred job are never retried. The editorial desk shows how many failed articles are eligible and can queue 1 to 50 of them at once.
+
 The daily budget defaults to 8,000 neurons; both production Workers configure 9,000, the shared hard cap, with roughly 500 neurons reserved per attempt. The pipeline stops before exceeding the reservation budget and defers jobs to the next UTC day. Set `DAILY_NEURON_BUDGET="0"` to pause generation entirely without breaking reading. The authenticated editorial desk shows pending, running, deferred and failed job counts, the latest 10 failed/deferred jobs with safe error categories, and today's UTC used, reserved and remaining neurons. Telemetry errors do not block editorial review; raw errors and job payloads are never displayed.
 
 ## Content and editorial rules
