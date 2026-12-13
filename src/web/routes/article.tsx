@@ -8,7 +8,7 @@ import { Blocks } from "../components/blocks";
 import { DiagramPlate } from "../components/diagram";
 import { bookmarkJson } from "../lib/bookmark";
 import { parseExplanation, parseProvenance } from "../lib/content";
-import { formatDate, plural } from "../lib/format";
+import { absoluteUrl, formatDate, plural } from "../lib/format";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -71,6 +71,7 @@ export async function renderArticle(c: Context<AppEnv>) {
               article={article}
               explanation={explanation}
               provenance={provenance}
+              reportUrl={correctionReportUrl(c.env.CORRECTIONS_URL, c.env.SITE_URL, article, explanation)}
             />
             <ArticleFooter adjacent={adjacent} />
           </div>
@@ -328,14 +329,54 @@ function SourcesPanel({ sources }: { sources: SourceRef[] }) {
   );
 }
 
+/**
+ * A prefilled GitHub "new issue" link that names the exact revision, so a
+ * correction can be checked against the immutable copy the reader saw.
+ * Returns null when CORRECTIONS_URL is unset or not an https URL.
+ */
+export function correctionReportUrl(
+  base: string | undefined,
+  siteUrl: string,
+  article: PublishedArticle,
+  explanation: Explanation,
+): string | null {
+  if (!base) return null;
+  let url: URL;
+  try {
+    url = new URL(base);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  const page = absoluteUrl(siteUrl, `/articles/${article.slug}`);
+  url.searchParams.set("title", `Correction: ${explanation.contextHeadline}`.slice(0, 200));
+  url.searchParams.set(
+    "body",
+    [
+      `Explainer: ${page}`,
+      `Revision: ${article.revisionId}`,
+      `Original article: ${article.canonicalUrl}`,
+      "",
+      "What is wrong:",
+      "",
+      "",
+      "What the original article says instead (quote or section):",
+      "",
+    ].join("\n"),
+  );
+  return url.toString();
+}
+
 function SheetRecord({
   article,
   explanation,
   provenance,
+  reportUrl,
 }: {
   article: PublishedArticle;
   explanation: Explanation;
   provenance: ReturnType<typeof parseProvenance>;
+  reportUrl: string | null;
 }) {
   return (
     <section class="sheet-record" id="sheet-record" aria-labelledby="record-title">
@@ -387,6 +428,15 @@ function SheetRecord({
         Published revisions are immutable. A new source snapshot or a substantive correction
         creates a new revision rather than editing this one.
       </p>
+      {reportUrl ? (
+        <p class="sheet-record__note sheet-record__report">
+          Spotted something the source does not support?{" "}
+          <a class="text-link" href={reportUrl} target="_blank" rel="noopener">
+            Report a problem with this explainer
+          </a>
+          . The report opens a public GitHub issue that names this revision.
+        </p>
+      ) : null}
     </section>
   );
 }

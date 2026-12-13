@@ -968,6 +968,56 @@ export async function rejectRevision(
   return (results[0]?.meta.changes ?? 0) > 0;
 }
 
+/**
+ * Take a published explainer down. The published revision becomes rejected
+ * with the editor's note, the article leaves every public surface (pages,
+ * search, feeds, API), the API change feed records a 'withdrawn' event, and
+ * the publication version moves so cached pages refresh. The article is
+ * marked failed with a revision on file, so the failed-article retry never
+ * brings it back; a new snapshot or a manual decision is needed for that.
+ * Every statement is gated on this transaction's review row.
+ */
+export async function withdrawArticle(
+  db: D1Database,
+  slug: string,
+  reviewer: string,
+  note: string,
+): Promise<{ articleId: string; slug: string } | null> {
+  const now = new Date().toISOString();
+  const reviewId = crypto.randomUUID();
+  const article = `(SELECT r.article_id FROM reviews v JOIN explanation_revisions r ON r.id = v.revision_id WHERE v.id = ?)`;
+  const results = await db.batch([
+    db.prepare(`INSERT INTO reviews (id, revision_id, decision, note, reviewer, created_at)
+      SELECT ?, a.published_revision_id, 'rejected', ?, ?, ?
+      FROM articles a
+      JOIN explanation_revisions r ON r.id = a.published_revision_id AND r.status = 'published'
+      WHERE a.slug = ? AND a.status = 'published'`)
+      .bind(reviewId, note, reviewer, now, slug),
+    db.prepare(`UPDATE explanation_revisions
+      SET status = 'rejected', reviewed_at = ?, reviewed_by = ?, review_note = ?
+      WHERE id = (SELECT revision_id FROM reviews WHERE id = ?) AND status = 'published'`)
+      .bind(now, reviewer, `Withdrawn: ${note}`, reviewId),
+    db.prepare(`UPDATE articles
+      SET status = 'failed', published_revision_id = NULL, last_error = ?, updated_at = ?
+      WHERE id = ${article}`)
+      .bind(`Withdrawn: ${note}`.slice(0, 500), now, reviewId),
+    db.prepare(`DELETE FROM search_index WHERE article_id = ${article}`).bind(reviewId),
+    db.prepare(`INSERT INTO api_changes (article_id, revision_id, type, occurred_at)
+      SELECT r.article_id, r.id, 'withdrawn', ?
+      FROM reviews v JOIN explanation_revisions r ON r.id = v.revision_id WHERE v.id = ?`)
+      .bind(now, reviewId),
+    db.prepare(`UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
+      WHERE key = 'publication_version' AND EXISTS (SELECT 1 FROM reviews WHERE id = ?)`)
+      .bind(reviewId),
+  ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) return null;
+  const row = await db
+    .prepare(`SELECT r.article_id FROM reviews v JOIN explanation_revisions r ON r.id = v.revision_id WHERE v.id = ?`)
+    .bind(reviewId)
+    .first<{ article_id: string }>();
+  return row ? { articleId: row.article_id, slug } : null;
+}
+
 export async function getPublicationVersion(db: D1Database): Promise<string> {
   const row = await db.prepare("SELECT value FROM meta WHERE key = 'publication_version'").first<{ value: string }>();
   return row?.value ?? "0";

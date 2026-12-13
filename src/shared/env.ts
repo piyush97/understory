@@ -26,6 +26,8 @@ export type Bindings = {
   REQUIRE_ACCESS_JWT?: string;
   SEED_ON_START?: string;
   INDEXNOW_KEY?: string;
+  /** GitHub "new issue" URL for reader corrections. The report link is hidden when unset. */
+  CORRECTIONS_URL?: string;
 };
 
 export type Variables = {

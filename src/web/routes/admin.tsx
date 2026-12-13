@@ -14,6 +14,7 @@ import {
   listReviewQueue,
   rejectRevision,
   retryFailedArticles,
+  withdrawArticle,
 } from "../../infrastructure/db";
 import {
   createApiKey,
@@ -99,6 +100,7 @@ export async function renderAdmin(
   const queued = c.req.query("queued") === "1";
   const rejected = c.req.query("rejected") === "1";
   const retried = c.req.query("retried");
+  const withdrawn = c.req.query("withdrawn");
   const notice =
     options.notice ??
     (c.req.query("revoked") === "1"
@@ -142,6 +144,21 @@ export async function renderAdmin(
           <p class="admin-flash">Discovery message queued. The pipeline worker will pick it up.</p>
         ) : null}
         {rejected ? <p class="admin-flash">Revision rejected and logged.</p> : null}
+        {withdrawn === "1" ? (
+          <p class="admin-flash" role="status">
+            Explainer withdrawn. It is off the site, search, feeds, and API, and the change feed recorded it.
+          </p>
+        ) : null}
+        {withdrawn === "0" ? (
+          <p class="admin-flash admin-flash--error" role="status">
+            No published explainer matches that slug or URL. Nothing was withdrawn.
+          </p>
+        ) : null}
+        {withdrawn === "invalid" ? (
+          <p class="admin-flash admin-flash--error" role="status">
+            Give the explainer's slug or URL and a reason of at least 3 characters.
+          </p>
+        ) : null}
         {retried === "invalid" ? (
           <p class="admin-flash admin-flash--error" role="status">
             Retry between 1 and {MAX_FAILED_RETRIES_PER_RUN} articles at a time.
@@ -254,6 +271,31 @@ export async function renderAdmin(
               ) : null}
             </>
           )}
+        </section>
+
+        <section class="admin-queue admin-withdraw" aria-labelledby="withdraw-title">
+          <div class="section-head">
+            <h2 id="withdraw-title">Withdraw an explainer</h2>
+          </div>
+          <p class="admin-help__fineprint">
+            For a published explainer that is wrong or must come down. It leaves the site, search,
+            feeds, and API immediately; API clients see a withdrawn change. The revision and your
+            reason stay on record, and the article is not retried automatically.
+          </p>
+          <form class="admin-action-form admin-api-form" method="post" action="/admin/discover">
+            <input type="hidden" name="action" value="withdraw" />
+            <div>
+              <label for="withdraw-slug">Explainer slug or URL</label>
+              <input id="withdraw-slug" name="slug" required maxlength={600} autocomplete="off" />
+            </div>
+            <div>
+              <label for="withdraw-note">Reason</label>
+              <input id="withdraw-note" name="note" required minlength={3} maxlength={800} autocomplete="off" />
+            </div>
+            <button class="button button--quiet" type="submit">
+              Withdraw explainer
+            </button>
+          </form>
         </section>
 
         <section class="admin-queue admin-api" aria-labelledby="api-title">
@@ -664,6 +706,7 @@ export async function handleDiscover(c: Context<AppEnv>) {
   if (action === "mint-key") return mintApiKey(c, body);
   if (action === "revoke-key") return revokeKey(c, body);
   if (action === "retry-failed") return retryFailed(c, body);
+  if (action === "withdraw") return withdraw(c, auth.reviewer, body);
   await c.env.PIPELINE_QUEUE.send({ kind: "discover", reason: "admin" });
   return c.redirect("/admin?queued=1");
 }
@@ -731,6 +774,39 @@ async function retryFailed(c: Context<AppEnv>, body: Record<string, string | Fil
     }
   }
   return c.redirect(`/admin?retried=${jobIds.length}`);
+}
+
+/** Accepts a bare slug or any URL whose path is /articles/<slug>. */
+export function slugFromInput(input: string): string | null {
+  const trimmed = input.trim();
+  let candidate = trimmed;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/")) {
+    let path: string;
+    try {
+      path = new URL(trimmed, "https://understory.invalid").pathname;
+    } catch {
+      return null;
+    }
+    const match = path.match(/^\/articles\/([^/]+)\/?$/);
+    if (!match?.[1]) return null;
+    candidate = decodeURIComponent(match[1]);
+  }
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(candidate) && candidate.length <= 200 ? candidate : null;
+}
+
+async function withdraw(c: Context<AppEnv>, reviewer: string, body: Record<string, string | File>) {
+  const slug = slugFromInput(typeof body.slug === "string" ? body.slug : "");
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 800) : "";
+  if (!slug || note.length < 3) return c.redirect("/admin?withdrawn=invalid");
+  const result = await withdrawArticle(c.env.DB, slug, reviewer, note);
+  if (!result) return c.redirect("/admin?withdrawn=0");
+  const ping = pingIndexNow(c.env, [`/articles/${result.slug}`, "/"]);
+  try {
+    c.executionCtx.waitUntil(ping);
+  } catch {
+    await ping;
+  }
+  return c.redirect("/admin?withdrawn=1");
 }
 
 export async function renderReview(c: Context<AppEnv>) {

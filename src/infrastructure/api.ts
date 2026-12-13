@@ -456,6 +456,7 @@ export async function getApiArticle(
 /**
  * Historical revisions are served only when the change feed recorded a
  * publication event for them, so drafts and rejected edits stay private.
+ * A withdrawn revision is no longer served.
  */
 export async function getApiRevision(
   db: D1Database,
@@ -467,7 +468,9 @@ export async function getApiRevision(
       `SELECT ${API_ARTICLE_COLUMNS} ${API_ARTICLE_JOINS}
          JOIN explanation_revisions r ON r.id = ? AND r.article_id = a.id
          JOIN api_changes c ON c.revision_id = r.id AND c.article_id = a.id
-        WHERE a.id = ?`,
+        WHERE a.id = ?
+          AND NOT EXISTS (SELECT 1 FROM api_changes w
+            WHERE w.article_id = a.id AND w.revision_id = r.id AND w.type = 'withdrawn')`,
     )
     .bind(revisionId, articleId)
     .first<ApiArticleRow>();

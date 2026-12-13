@@ -186,6 +186,11 @@ export function renderAbout(c: Context<AppEnv>) {
                 changes materially, the explainer can be rebuilt without erasing the version a
                 reader already saw.
               </p>
+              <p>
+                Every explainer ends with a link to report a problem. The report names the exact
+                revision you read. An explainer that is wrong and cannot be corrected is withdrawn:
+                it leaves the site, search, feeds, and API, and the record of why stays on file.
+              </p>
             </section>
 
             <section class="about-section" id="credits">
