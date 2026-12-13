@@ -184,11 +184,16 @@ const FTS_KEYWORDS = new Set(["and", "or", "not", "near"]);
  * characters cannot match a prefix index and are dropped, which also makes an
  * empty or one-character query return no rows.
  */
-export async function searchArticles(
-  db: D1Database,
-  query: string,
-  limit = 20,
-): Promise<ArticleWithSource[]> {
+export type SearchSort = "relevance" | "newest";
+export const SEARCH_PAGE_SIZE = 20;
+export const SEARCH_MAX_PAGE = 10;
+
+// bm25() weights follow the search_index column order:
+// article_id, slug (both UNINDEXED), title, dek, body. A title hit outranks a
+// dek hit, which outranks a passing mention in the body.
+const SEARCH_RANK = "bm25(search_index, 0.0, 0.0, 10.0, 4.0, 1.0)";
+
+function searchMatch(query: string): string | null {
   const terms = [
     ...new Set(
       (query.toLowerCase().match(SEARCH_TERM) ?? []).filter(
@@ -196,21 +201,67 @@ export async function searchArticles(
       ),
     ),
   ];
-  if (terms.length === 0) return [];
+  return terms.length === 0 ? null : terms.map((term) => `"${term}"*`).join(" AND ");
+}
 
-  const match = terms.map((term) => `"${term}"*`).join(" AND ");
-  const result = await db
-    .prepare(
-      `${ARTICLE_SELECT}
-       WHERE a.status = 'published'
-         AND a.id IN (SELECT article_id FROM search_index WHERE search_index MATCH ?)
-       ORDER BY a.published_at DESC, a.id DESC
-       LIMIT ?`,
-    )
-    .bind(match, Math.min(Math.max(limit, 1), 50))
-    .all<ArticleSourceRow>();
+/**
+ * One page of search results, best match first by default. Relevance is
+ * FTS5 bm25 with title and dek weighted over body; ties and the "newest"
+ * sort fall back to publication date. Pages are offset-based (a bm25 score
+ * is not a stable cursor) and capped at SEARCH_MAX_PAGE.
+ */
+export async function searchArticlePage(
+  db: D1Database,
+  query: string,
+  options: { page?: number; limit?: number; sort?: SearchSort } = {},
+): Promise<{ items: ArticleWithSource[]; total: number; hasMore: boolean }> {
+  const match = searchMatch(query);
+  if (!match) return { items: [], total: 0, hasMore: false };
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? SEARCH_PAGE_SIZE), 1), 50);
+  const page = Math.min(Math.max(Math.trunc(options.page ?? 1), 1), SEARCH_MAX_PAGE);
+  const order = options.sort === "newest"
+    ? "a.published_at DESC, a.id DESC"
+    : "h.score ASC, a.published_at DESC, a.id DESC";
 
-  return (result.results ?? []).map(mapArticleWithSource);
+  const [rows, count] = await Promise.all([
+    db
+      .prepare(
+        `WITH h AS (
+           SELECT article_id, ${SEARCH_RANK} AS score
+           FROM search_index WHERE search_index MATCH ?
+         )
+         SELECT a.*, s.name AS source_name, s.site_url AS source_site_url, s.host AS source_host,
+                t.label AS topic_label
+         FROM h
+         JOIN articles a ON a.id = h.article_id
+         JOIN sources s ON s.id = a.source_id
+         LEFT JOIN topics t ON t.id = a.topic_id
+         WHERE a.status = 'published'
+         ORDER BY ${order}
+         LIMIT ? OFFSET ?`,
+      )
+      .bind(match, limit + 1, (page - 1) * limit)
+      .all<ArticleSourceRow>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS total FROM articles a
+         WHERE a.status = 'published'
+           AND a.id IN (SELECT article_id FROM search_index WHERE search_index MATCH ?)`,
+      )
+      .bind(match)
+      .first<{ total: number }>(),
+  ]);
+  const records = (rows.results ?? []).map(mapArticleWithSource);
+  const hasMore = records.length > limit && page < SEARCH_MAX_PAGE;
+  return { items: records.slice(0, limit), total: count?.total ?? 0, hasMore };
+}
+
+export async function searchArticles(
+  db: D1Database,
+  query: string,
+  limit = SEARCH_PAGE_SIZE,
+): Promise<ArticleWithSource[]> {
+  return (await searchArticlePage(db, query, { limit })).items;
 }
 
 export async function listPendingArticles(

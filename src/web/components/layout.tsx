@@ -24,6 +24,7 @@ const NAV: Array<{ id: Exclude<ActiveNav, null>; label: string; href: string }> 
   { id: "topics", label: "Topics", href: "/topics" },
   { id: "sources", label: "Sources", href: "/sources" },
   { id: "bookmarks", label: "Bookmarks", href: "/bookmarks" },
+  { id: "search", label: "Search", href: "/search" },
   { id: "about", label: "About", href: "/about" },
 ];
 
@@ -155,7 +156,7 @@ export function Layout({
               <a href="/about">How it works</a>
               <a href="/about#editorial">Editorial policy</a>
               <a href="/sources">Sources</a>
-        <a href="/search">Search</a>
+              <a href="/search">Search</a>
             </nav>
             <p class="site-footer__stamp">Set in Barlow Condensed, Source Serif 4, and Spline Sans Mono.</p>
           </div>

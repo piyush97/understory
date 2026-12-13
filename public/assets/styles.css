@@ -1030,6 +1030,40 @@ html:not(.js) .js-only {
   border-bottom: 1px solid var(--ink);
 }
 
+.search-pagination {
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.search-pagination .pagination__next {
+  margin-left: auto;
+}
+
+.search-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  max-width: 100%;
+}
+
+.search-sort {
+  margin-top: 24px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+.search-sort [aria-current] {
+  font-weight: 600;
+}
+
+.search-sort .field-label {
+  margin-right: 6px;
+}
+
 .pagination__next {
   display: inline-flex;
   align-items: center;

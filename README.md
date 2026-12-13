@@ -13,7 +13,7 @@ The public side is read-only and fully server-rendered. Explanations are generat
 - Workers AI (`@cf/google/gemma-4-26b-a4b-it`)
 - Cron Triggers for discovery
 - Workers Static Assets for CSS, client-side bookmarks, fonts, and icons
-- D1 FTS5 full-text search over published explainers at `/search`
+- D1 FTS5 full-text search over published explainers at `/search`, ranked by BM25 with title and dek matches weighted over the body, with a newest-first option and 20 results per page (up to 10 pages)
 
 Two Workers share one D1 database:
 
