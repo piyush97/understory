@@ -232,6 +232,9 @@ ol {
 /* ------------------------------------------------------------------ */
 
 .masthead {
+  /* A centered flex item sizes to its content, so on narrow screens the
+     scrolling nav row's full width would widen the page. Fill the column. */
+  width: 100%;
   max-width: var(--page);
   margin: 0 auto;
   padding: 0 var(--gutter);
