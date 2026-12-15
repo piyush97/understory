@@ -321,6 +321,28 @@ export function duplicateWindowStart(
   return new Date(base - windowDays * 86_400_000).toISOString();
 }
 
+export function preScoreCandidate(
+  title: string,
+  url: string,
+): { score: number; forcedSkip: boolean } {
+  const urlKind = classifyUrl(url);
+  const titleHasMechanism = hasAnyTerm(title, MECHANISM_TERMS);
+  let score = 50;
+
+  if (RELEASE_TITLE_PATTERN.test(title)) {
+    score -= hasAnyTerm(title, TITLE_MECHANISM_TERMS) ? 15 : 30;
+  }
+  if (urlKind === "docs") score -= 30;
+  else if (urlKind === "archive") score -= 25;
+  else if (urlKind === "release" || urlKind === "podcast") score -= 20;
+
+  if (titleHasMechanism) score += 10;
+
+  const clamped = Math.min(100, Math.max(0, score));
+  const forcedSkip = (urlKind === "docs" || urlKind === "archive") && !titleHasMechanism;
+  return { score: clamped, forcedSkip };
+}
+
 export function formatSelectionReason(reasons: string[]): string {
   return reasons.slice(0, 3).join("; ").slice(0, 500);
 }

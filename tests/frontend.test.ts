@@ -118,7 +118,7 @@ describe.each(["flow", "sequence"] as const)("%s diagram semantics", (kind) => {
     expect(svg.getAttribute("role")).toBe("group");
     expect(document.getElementById(svg.getAttribute("aria-labelledby")!)?.textContent).toBe("Request path");
     expect(document.getElementById(svg.getAttribute("aria-describedby")!)?.textContent).toBe(diagram.description);
-    expect(svg.querySelector('a[href="#sources"]')?.getAttribute("aria-label")).toBe("Source s1");
+    expect(svg.querySelector('a[href="#source-s1"]')?.getAttribute("aria-label")).toBe("Source s1");
   });
 });
 
@@ -228,11 +228,53 @@ describe("rendered keyboard, contrast and motion", () => {
   });
 
   it("continues hiding JavaScript-only actions when JavaScript is absent", async () => {
-    const page: Page = await pageFor('<button class="save-button js-only">Save</button><button class="copy-button js-only">Copy</button><a id="read" href="#sources">Read original</a>');
+    const page: Page = await pageFor('<button class="save-button js-only">Save</button><button class="copy-button js-only">Copy</button><button class="code-copy js-only">Copy</button><a id="read" href="#sources">Read original</a>');
     try {
       expect(await page.locator(".save-button").isVisible()).toBe(false);
       expect(await page.locator(".copy-button").isVisible()).toBe(false);
+      expect(await page.locator(".code-copy").isVisible()).toBe(false);
+      expect(await page.locator(".theme-toggle").isVisible()).toBe(false);
       expect(await page.locator("#read").isVisible()).toBe(true);
+    } finally { await page.close(); }
+  });
+
+  it("toggles color theme and persists it without breaking mobile layout", async () => {
+    const page = await pageFor('<h1>About</h1>');
+    try {
+      await page.addScriptTag({ content: script });
+      const toggle = page.locator("[data-theme-toggle]");
+      expect(await toggle.isVisible()).toBe(true);
+      expect(await toggle.textContent()).toBe("Dark");
+      await toggle.click();
+      expect(await page.evaluate('document.documentElement.dataset.theme')).toBe("dark");
+      expect(await page.evaluate('localStorage.getItem("understory:theme:v1")')).toBe("dark");
+      expect(await toggle.textContent()).toBe("Light");
+      expect(await toggle.getAttribute("aria-pressed")).toBe("true");
+      expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+    } finally { await page.close(); }
+  });
+
+  it("opens and closes citation receipt popovers and keeps mobile TOC working without JS", async () => {
+    const content = `
+      <details class="mobile-toc"><summary class="mobile-toc__summary">Contents (2)</summary><ol class="contents-list"><li><a href="#s1">Overview</a></li></ol></details>
+      <p>Claim <sup class="cite"><a class="cite__link" href="#source-s1" data-cite-id="s1" data-cite-label="Primary post" data-cite-url="https://example.com/post" data-cite-note="Checked quote" data-cite-path="Architecture">1</a></sup></p>
+    `;
+    const page = await pageFor(content);
+    try {
+      const toc = page.locator(".mobile-toc");
+      expect(await toc.isVisible()).toBe(true);
+      await toc.locator("summary").click();
+      expect(await toc.getAttribute("open")).not.toBeNull();
+
+      await page.addScriptTag({ content: script });
+      await page.locator(".cite__link").click();
+      const popover = page.locator(".cite-popover");
+      expect(await popover.isVisible()).toBe(true);
+      expect(await popover.textContent()).toContain("Primary post");
+      expect(await popover.textContent()).toContain("Architecture");
+      expect(await popover.textContent()).toContain("Checked quote");
+      await page.keyboard.press("Escape");
+      expect(await popover.count()).toBe(0);
     } finally { await page.close(); }
   });
 });

@@ -137,7 +137,7 @@ Issues:\n${previous.issues
 
       return {
         ok: true,
-        explanation: finalizeExplanation(repairedValidation.value),
+        explanation: finalizeExplanation(repairedValidation.value, material),
         issues: [],
         rawText,
         usage: toTokenUsage(output.usage),
@@ -148,7 +148,7 @@ Issues:\n${previous.issues
     return {
       ok: false,
       explanation: null,
-      issues: withFinishIssue(validation.issues, output.finishReason),
+      issues: withFinishIssue(repairedValidation.issues, output.finishReason),
       rawText,
       usage: toTokenUsage(output.usage),
       truncated,
@@ -172,7 +172,7 @@ Issues:\n${previous.issues
 
   return {
     ok: true,
-    explanation: finalizeExplanation(validation.value),
+    explanation: finalizeExplanation(validation.value, material),
     issues: [],
     rawText,
     usage: toTokenUsage(output.usage),
@@ -406,10 +406,33 @@ function structuralIssues(
   return issues;
 }
 
-export function finalizeExplanation(explanation: Explanation): Explanation {
+export function finalizeExplanation(
+  explanation: Explanation,
+  material?: GenerationMaterial,
+): Explanation {
   const words = countWords(explanation);
   const readingMinutes = Math.max(2, Math.min(20, Math.round(words / 230)));
-  return { ...explanation, readingMinutes };
+  if (!material) return { ...explanation, readingMinutes };
+
+  const blocksById = new Map(material.snapshot.blocks.map((block) => [block.id, block]));
+  const sources = explanation.sources.map((source) => {
+    if (source.sectionPath || !source.evidenceIds?.length) return source;
+    const paths: string[] = [];
+    const seen = new Set<string>();
+    for (const id of source.evidenceIds) {
+      const block = blocksById.get(id);
+      const joined = block?.headingPath.map((part) => part.trim()).filter(Boolean).join(" > ");
+      if (joined && !seen.has(joined)) {
+        seen.add(joined);
+        paths.push(joined);
+        if (paths.length >= 2) break;
+      }
+    }
+    if (paths.length === 0) return source;
+    return { ...source, sectionPath: paths.join(" · ").slice(0, 180) };
+  });
+
+  return { ...explanation, sources, readingMinutes };
 }
 
 export function countWords(explanation: Explanation): number {

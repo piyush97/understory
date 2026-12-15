@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { getSnapshotStorageReport } from "../src/infrastructure/db";
+import {
+  applyRetention,
+  getSnapshotStorageReport,
+  type RetentionApplyResult,
+} from "../src/infrastructure/db";
 import { createWranglerDb, parseStorageAuditArgs, type StorageAuditArgs } from "./storage-audit";
 
 const DEFAULT_DAYS = 90;
@@ -44,8 +49,37 @@ const CATEGORY_ORDER: RetentionCategoryName[] = [
 
 type RetentionRow = Omit<RetentionCandidate, "category">;
 
-export function parseRetentionArgs(argv: string[]): StorageAuditArgs {
-  return parseStorageAuditArgs(argv, DEFAULT_DAYS);
+export type RetentionArgs = StorageAuditArgs & {
+  apply: boolean;
+  confirmBackup: boolean;
+};
+
+export function parseRetentionArgs(argv: string[]): RetentionArgs {
+  let apply = false;
+  let confirmBackup = false;
+  const forward: string[] = [];
+
+  for (const arg of argv) {
+    if (arg === "--apply") {
+      if (apply) throw new Error("--apply may only be passed once.");
+      apply = true;
+    } else if (arg === "--confirm-backup") {
+      if (confirmBackup) throw new Error("--confirm-backup may only be passed once.");
+      confirmBackup = true;
+    } else {
+      forward.push(arg);
+    }
+  }
+
+  if (apply && !confirmBackup) {
+    throw new Error("--apply requires --confirm-backup after taking a D1 backup.");
+  }
+  if (confirmBackup && !apply) {
+    throw new Error("--confirm-backup may only be passed with --apply.");
+  }
+
+  const base = parseStorageAuditArgs(forward, DEFAULT_DAYS);
+  return { ...base, apply, confirmBackup };
 }
 
 function isoUtc(value: string): string | null {
@@ -238,9 +272,113 @@ export function formatRetention(report: RetentionReport, target: StorageAuditArg
   return lines.join("\n");
 }
 
+function sqlLiteral(value: unknown): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new Error("Invalid numeric query parameter.");
+    return String(value);
+  }
+  if (typeof value === "boolean") return value ? "1" : "0";
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function interpolate(sql: string, values: unknown[]): string {
+  let index = 0;
+  const text = sql.replace(/\?/g, () => {
+    if (index >= values.length) throw new Error("Missing query parameter.");
+    return sqlLiteral(values[index++]);
+  });
+  if (index !== values.length) throw new Error("Unused query parameter.");
+  return text;
+}
+
+function createRetentionWriteDb(mode: StorageAuditArgs["mode"]): D1Database {
+  const ALLOWED_DELETE = /^\s*DELETE\s+FROM\s+(jobs|explanation_revisions|article_snapshots)\b/i;
+
+  function exec<T>(sql: string, values: unknown[]): { results: T[]; changes: number } {
+    const isRead = /^\s*(SELECT|WITH)\b/i.test(sql);
+    const isAllowedDelete = ALLOWED_DELETE.test(sql);
+    if (!isRead && !isAllowedDelete) {
+      throw new Error("retention --apply only runs SELECT, WITH, or bounded DELETE on retention tables.");
+    }
+    const command = interpolate(sql, values);
+    const wranglerArgs = [
+      "wrangler", "d1", "execute", "understory",
+      "--config", "wrangler.jsonc",
+      mode === "remote" ? "--remote" : "--local",
+      "--json", "--command", command,
+    ];
+    if (mode === "remote") wranglerArgs.push("--yes");
+    const output = execFileSync("npx", wranglerArgs, {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const start = output.indexOf("[");
+    const end = output.lastIndexOf("]");
+    if (start === -1 || end < start) throw new Error("No JSON in wrangler output.");
+    const parsed = JSON.parse(output.slice(start, end + 1)) as Array<{
+      results?: T[];
+      meta?: { changes?: number };
+    }>;
+    return {
+      results: parsed[0]?.results ?? [],
+      changes: Number(parsed[0]?.meta?.changes ?? 0),
+    };
+  }
+
+  function prepare(sql: string): D1PreparedStatement {
+    let values: unknown[] = [];
+    const statement = {
+      bind: (...args: unknown[]) => {
+        values = args;
+        return statement;
+      },
+      all: async <T>() => {
+        const res = exec<T>(sql, values);
+        return { success: true, results: res.results, meta: { changes: res.changes } };
+      },
+      first: async <T>(column?: string) => {
+        const row = exec<Record<string, unknown>>(sql, values).results[0] ?? null;
+        if (!row) return null;
+        return (column ? row[column] : row) as T | null;
+      },
+      run: async () => {
+        const res = exec(sql, values);
+        return { success: true, results: res.results, meta: { changes: res.changes } };
+      },
+    };
+    return statement as unknown as D1PreparedStatement;
+  }
+
+  return { prepare } as unknown as D1Database;
+}
+
+export function formatRetentionApply(
+  result: RetentionApplyResult,
+  target: StorageAuditArgs["mode"],
+  json: boolean,
+): string {
+  if (json) return JSON.stringify({ target, readOnly: false, ...result }, null, 2);
+  return [
+    `Target: ${target} (applied)`,
+    `Cutoff: ${result.cutoff} (strictly ${result.days} UTC days)`,
+    `Deleted total: ${result.totalDeleted.toLocaleString("en-US")} rows`,
+    `  article_snapshots: ${result.deleted.article_snapshots.toLocaleString("en-US")}`,
+    `  explanation_revisions: ${result.deleted.explanation_revisions.toLocaleString("en-US")}`,
+    `  jobs: ${result.deleted.jobs.toLocaleString("en-US")}`,
+  ].join("\n");
+}
+
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   try {
     const args = parseRetentionArgs(argv);
+    if (args.apply && args.confirmBackup) {
+      const db = createRetentionWriteDb(args.mode);
+      const result = await applyRetention(db, { days: args.days, limit: args.limit });
+      console.log(formatRetentionApply(result, args.mode, args.json));
+      return;
+    }
     const db = createWranglerDb(args.mode);
     const report = await getRetentionReport(db, { days: args.days, limit: args.limit });
     console.log(formatRetention(report, args.mode, args.json));

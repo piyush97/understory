@@ -406,7 +406,7 @@ describe("citation repair", () => {
     expect(result.explanation?.diagram.edges[0]?.cite).toBeUndefined();
   });
 
-  it("reports the original issues when the repaired result still fails validation", async () => {
+  it("reports post-repair issues when the repaired result still fails validation", async () => {
     const broken = structuredClone(explanation);
     const firstBlock = broken.sections[0]?.blocks[0];
     if (!firstBlock || firstBlock.type !== "p") throw new Error("fixture shape changed");
@@ -421,8 +421,49 @@ describe("citation repair", () => {
 
     const result = await attemptGeneration(ai, "test-model", material, null);
     expect(result.ok).toBe(false);
-    expect(result.issues.some((issue) => issue.message.includes("Unknown citation b999"))).toBe(true);
+    expect(result.issues.some((issue) => issue.message.includes("Unknown citation b999"))).toBe(false);
     expect(result.issues.some((issue) => issue.message.includes("Duplicate section id"))).toBe(true);
+  });
+
+  it("keeps the real remaining issue visible even when 30 unknown bN citations are stripped", async () => {
+    const broken = structuredClone(explanation);
+    const section = broken.sections[0]!;
+    while (section.blocks.length < 10) {
+      section.blocks.push({ type: "p", runs: [{ text: "Paragraph.", cite: "b1" }] });
+    }
+    for (let i = 0; i < section.blocks.length; i++) {
+      const b = section.blocks[i]!;
+      if (b.type === "p") {
+        b.runs = Array.from({ length: 4 }, (_, j) => ({ text: `Run ${j}.`, cite: `b${i * 4 + j + 1}` }));
+      }
+    }
+    broken.sections.push(structuredClone(section));
+
+    const ai = {
+      run: async () => ({ response: JSON.stringify(broken) }),
+    } as unknown as Ai;
+
+    const result = await attemptGeneration(ai, "test-model", material, null);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes("Duplicate section id"))).toBe(true);
+    expect(result.issues.some((issue) => /Unknown citation b\d+/.test(issue.message))).toBe(false);
+  });
+
+  it("populates source.sectionPath from evidenceIds heading paths", () => {
+    const mat: GenerationMaterial = {
+      ...material,
+      snapshot: {
+        ...material.snapshot,
+        blocks: [
+          { id: "b1", kind: "paragraph", text: "One", sourceUrl: "https://example.com/post", headingPath: ["Architecture", "Control plane"] },
+          { id: "b2", kind: "paragraph", text: "Two", sourceUrl: "https://example.com/post", headingPath: ["Benchmarks"] },
+        ],
+      },
+    };
+    const ex = structuredClone(explanation);
+    ex.sources[0] = { id: "s1", label: "Original", url: mat.articleUrl, evidenceIds: ["b1", "b2"] };
+    const finalized = finalizeExplanation(ex, mat);
+    expect(finalized.sources[0]?.sectionPath).toBe("Architecture > Control plane · Benchmarks");
   });
 
   it("includes the valid cite ids in the repair message on the next attempt", async () => {

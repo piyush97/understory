@@ -3,7 +3,18 @@ import app from "../src/web/index";
 import type { Bindings } from "../src/shared/env";
 import * as dbModule from "../src/infrastructure/db";
 
-const db = vi.hoisted(() => ({ approveRevision: vi.fn(), listReviewQueue: vi.fn(), listRecentSkippedArticles: vi.fn(async () => []) }));
+const db = vi.hoisted(() => ({
+  approveRevision: vi.fn(),
+  listReviewQueue: vi.fn(),
+  listRecentSkippedArticles: vi.fn(async () => []),
+  listRecentPublishedArticles: vi.fn(async () => []),
+  listAdminSources: vi.fn(async () => []),
+  enqueueArticleRegenerate: vi.fn(),
+  rescueSkippedArticle: vi.fn(),
+  retryAdminJob: vi.fn(),
+  setSourceStatus: vi.fn(),
+  getSnapshotById: vi.fn(async () => null),
+}));
 vi.mock("../src/infrastructure/db", () => ({
   ...db,
   getPipelineStatus: vi.fn(async () => ({
@@ -135,7 +146,19 @@ describe("admin Access authentication", () => {
 });
 
 describe("admin cache isolation", () => {
-  it.each(["/admin", "/admin/login", "/admin/logout", "/admin/discover", "/admin/missing", "/admin/revisions/id/approve"])("never caches %s", async (path) => {
+  it.each([
+    "/admin",
+    "/admin/login",
+    "/admin/logout",
+    "/admin/discover",
+    "/admin/api-keys/mint",
+    "/admin/articles/id/regenerate",
+    "/admin/articles/id/rescue",
+    "/admin/jobs/id/retry",
+    "/admin/sources/id/status",
+    "/admin/missing",
+    "/admin/revisions/id/approve",
+  ])("never caches %s", async (path) => {
     const match = vi.fn(); const put = vi.fn();
     vi.stubGlobal("caches", { default: { match, put } });
     const response = await request(path);

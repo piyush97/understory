@@ -132,7 +132,7 @@ export async function listFeedArticles(
 
 export async function listFeedPage(
   db: D1Database,
-  options: { cursor?: FeedCursor | null; topic?: string | null; limit?: number },
+  options: { cursor?: FeedCursor | null; topic?: string | null; source?: string | null; limit?: number },
 ): Promise<{ items: ArticleWithSource[]; hasMore: boolean }> {
   const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
   const bindings: unknown[] = [];
@@ -143,6 +143,11 @@ export async function listFeedPage(
       SELECT 1 FROM article_topics at WHERE at.article_id = a.id AND at.topic_id = ?
     )`);
     bindings.push(options.topic);
+  }
+
+  if (options.source) {
+    where.push("a.source_id = ?");
+    bindings.push(options.source);
   }
 
   if (options.cursor) {
@@ -210,11 +215,19 @@ function searchMatch(query: string): string | null {
  * sort fall back to publication date. Pages are offset-based (a bm25 score
  * is not a stable cursor) and capped at SEARCH_MAX_PAGE.
  */
+export type SearchResult = ArticleWithSource & { snippet: string | null };
+
 export async function searchArticlePage(
   db: D1Database,
   query: string,
-  options: { page?: number; limit?: number; sort?: SearchSort } = {},
-): Promise<{ items: ArticleWithSource[]; total: number; hasMore: boolean }> {
+  options: {
+    page?: number;
+    limit?: number;
+    sort?: SearchSort;
+    topic?: string | null;
+    source?: string | null;
+  } = {},
+): Promise<{ items: SearchResult[]; total: number; hasMore: boolean }> {
   const match = searchMatch(query);
   if (!match) return { items: [], total: 0, hasMore: false };
   const limit = Math.min(Math.max(Math.trunc(options.limit ?? SEARCH_PAGE_SIZE), 1), 50);
@@ -223,35 +236,56 @@ export async function searchArticlePage(
     ? "a.published_at DESC, a.id DESC"
     : "h.score ASC, a.published_at DESC, a.id DESC";
 
+  const extraWhere: string[] = [];
+  const extraBindings: unknown[] = [];
+  if (options.topic) {
+    extraWhere.push(
+      "EXISTS (SELECT 1 FROM article_topics at WHERE at.article_id = a.id AND at.topic_id = ?)",
+    );
+    extraBindings.push(options.topic);
+  }
+  if (options.source) {
+    extraWhere.push("a.source_id = ?");
+    extraBindings.push(options.source);
+  }
+  const filterSql = extraWhere.length > 0 ? ` AND ${extraWhere.join(" AND ")}` : "";
+
   const [rows, count] = await Promise.all([
     db
       .prepare(
         `WITH h AS (
-           SELECT article_id, ${SEARCH_RANK} AS score
+           SELECT article_id, ${SEARCH_RANK} AS score,
+                  COALESCE(
+                    NULLIF(snippet(search_index, 4, '\u0001', '\u0002', '…', 22), ''),
+                    snippet(search_index, 3, '\u0001', '\u0002', '…', 22)
+                  ) AS match_snippet
            FROM search_index WHERE search_index MATCH ?
          )
          SELECT a.*, s.name AS source_name, s.site_url AS source_site_url, s.host AS source_host,
-                t.label AS topic_label
+                t.label AS topic_label, h.match_snippet
          FROM h
          JOIN articles a ON a.id = h.article_id
          JOIN sources s ON s.id = a.source_id
          LEFT JOIN topics t ON t.id = a.topic_id
-         WHERE a.status = 'published'
+         WHERE a.status = 'published'${filterSql}
          ORDER BY ${order}
          LIMIT ? OFFSET ?`,
       )
-      .bind(match, limit + 1, (page - 1) * limit)
-      .all<ArticleSourceRow>(),
+      .bind(match, ...extraBindings, limit + 1, (page - 1) * limit)
+      .all<ArticleSourceRow & { match_snippet: string | null }>(),
     db
       .prepare(
         `SELECT COUNT(*) AS total FROM articles a
-         WHERE a.status = 'published'
+         WHERE a.status = 'published'${filterSql}
            AND a.id IN (SELECT article_id FROM search_index WHERE search_index MATCH ?)`,
       )
-      .bind(match)
+      .bind(...extraBindings, match)
       .first<{ total: number }>(),
   ]);
-  const records = (rows.results ?? []).map(mapArticleWithSource);
+  const records: SearchResult[] = (rows.results ?? []).map((row) => ({
+    ...mapArticleWithSource(row),
+    snippet: row.match_snippet?.includes("\u0001") ? row.match_snippet : null,
+  }));
   const hasMore = records.length > limit && page < SEARCH_MAX_PAGE;
   return { items: records.slice(0, limit), total: count?.total ?? 0, hasMore };
 }
@@ -1265,6 +1299,44 @@ export async function findSourceByHost(db: D1Database, host: string): Promise<So
   };
 }
 
+export async function getSourceById(db: D1Database, id: string): Promise<SourceRow | null> {
+  const row = await db
+    .prepare("SELECT id, name, site_url, feed_url, host, status FROM sources WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<{
+      id: string;
+      name: string;
+      site_url: string;
+      feed_url: string | null;
+      host: string;
+      status: "active" | "paused";
+    }>();
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    siteUrl: row.site_url,
+    feedUrl: row.feed_url,
+    host: row.host,
+    status: row.status,
+  };
+}
+
+export async function setSourceFeedUrl(
+  db: D1Database,
+  sourceId: string,
+  feedUrl: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE sources SET feed_url = ?
+       WHERE id = ? AND feed_url IS NULL
+         AND NOT EXISTS (SELECT 1 FROM sources WHERE feed_url = ?)`,
+    )
+    .bind(feedUrl, sourceId, feedUrl)
+    .run();
+}
+
 export async function insertArticle(
   db: D1Database,
   input: {
@@ -1931,4 +2003,336 @@ export async function reconcileStaleBudgetReservations(
     )
     .bind(now.toISOString(), now.toISOString().slice(0, 10))
     .run();
+}
+
+export type RecentPublishedArticle = {
+  id: string;
+  slug: string;
+  originalTitle: string;
+  contextHeadline: string | null;
+  sourceId: string;
+  sourceName: string;
+  publishedRevisionId: string;
+  reviewedBy: string | null;
+  publishedAt: string;
+  reviewedAt: string | null;
+};
+
+export async function listRecentPublishedArticles(
+  db: D1Database,
+  limit = 20,
+): Promise<RecentPublishedArticle[]> {
+  const result = await db
+    .prepare(
+      `SELECT a.id, a.slug, a.original_title, a.context_headline, a.source_id,
+              s.name AS source_name, a.published_revision_id, r.reviewed_by,
+              a.published_at, r.reviewed_at
+       FROM articles a
+       JOIN sources s ON s.id = a.source_id
+       JOIN explanation_revisions r ON r.id = a.published_revision_id
+       WHERE a.status = 'published' AND a.published_revision_id IS NOT NULL
+       ORDER BY COALESCE(r.reviewed_at, a.published_at) DESC, a.id DESC
+       LIMIT ?`,
+    )
+    .bind(Math.min(Math.max(limit, 1), 100))
+    .all<{
+      id: string;
+      slug: string;
+      original_title: string;
+      context_headline: string | null;
+      source_id: string;
+      source_name: string;
+      published_revision_id: string;
+      reviewed_by: string | null;
+      published_at: string;
+      reviewed_at: string | null;
+    }>();
+
+  return (result.results ?? []).map((row) => ({
+    id: row.id,
+    slug: row.slug,
+    originalTitle: row.original_title,
+    contextHeadline: row.context_headline,
+    sourceId: row.source_id,
+    sourceName: row.source_name,
+    publishedRevisionId: row.published_revision_id,
+    reviewedBy: row.reviewed_by,
+    publishedAt: row.published_at,
+    reviewedAt: row.reviewed_at,
+  }));
+}
+
+export type AdminSourceRow = {
+  id: string;
+  name: string;
+  host: string;
+  siteUrl: string;
+  feedUrl: string | null;
+  status: "active" | "paused";
+  publishedCount: number;
+  failedCount: number;
+  totalCount: number;
+};
+
+export async function listAdminSources(
+  db: D1Database,
+  limit = 60,
+): Promise<AdminSourceRow[]> {
+  const result = await db
+    .prepare(
+      `SELECT s.id, s.name, s.host, s.site_url, s.feed_url, s.status,
+              COALESCE(SUM(CASE WHEN a.status = 'published' THEN 1 ELSE 0 END), 0) AS published_count,
+              COALESCE(SUM(CASE WHEN a.status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count,
+              COUNT(a.id) AS total_count
+       FROM sources s
+       LEFT JOIN articles a ON a.source_id = s.id
+       GROUP BY s.id
+       ORDER BY CASE WHEN s.status = 'paused' THEN 0 ELSE 1 END ASC,
+                failed_count DESC, total_count DESC, s.name ASC
+       LIMIT ?`,
+    )
+    .bind(Math.min(Math.max(limit, 1), 200))
+    .all<{
+      id: string;
+      name: string;
+      host: string;
+      site_url: string;
+      feed_url: string | null;
+      status: "active" | "paused";
+      published_count: number;
+      failed_count: number;
+      total_count: number;
+    }>();
+
+  return (result.results ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    host: row.host,
+    siteUrl: row.site_url,
+    feedUrl: row.feed_url,
+    status: row.status,
+    publishedCount: Number(row.published_count),
+    failedCount: Number(row.failed_count),
+    totalCount: Number(row.total_count),
+  }));
+}
+
+export async function setSourceStatus(
+  db: D1Database,
+  sourceId: string,
+  status: "active" | "paused",
+): Promise<boolean> {
+  const result = await db
+    .prepare("UPDATE sources SET status = ? WHERE id = ?")
+    .bind(status, sourceId)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+export async function enqueueArticleRegenerate(
+  db: D1Database,
+  articleId: string,
+): Promise<{ jobId: string } | null> {
+  const article = await getArticleRow(db, articleId);
+  if (!article) return null;
+
+  const now = new Date().toISOString();
+  const jobId = `job_regen_${crypto.randomUUID().slice(0, 12)}`;
+  const key = `regen:${articleId}:${Date.now()}:${crypto.randomUUID().slice(0, 6)}`;
+  const payload = JSON.stringify({ regenerate: true, bypassSelection: true });
+
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `INSERT INTO jobs (id, kind, article_id, payload_json, idempotency_key, next_run_at, state, attempts)
+         VALUES (?, 'extract', ?, ?, ?, ?, 'pending', 0)`,
+      )
+      .bind(jobId, articleId, payload, key, now),
+  ];
+  if (article.status !== "published" && article.status !== "review") {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE articles
+           SET status = 'discovered', duplicate_of = NULL, selection_reason = NULL,
+               last_error = NULL, updated_at = ?
+           WHERE id = ? AND status NOT IN ('published', 'review')`,
+        )
+        .bind(now, articleId),
+    );
+  }
+  await db.batch(statements);
+  return { jobId };
+}
+
+export async function rescueSkippedArticle(
+  db: D1Database,
+  articleId: string,
+): Promise<{ jobId: string } | null> {
+  const now = new Date().toISOString();
+  const jobId = `job_extract_${articleId}`;
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE articles
+         SET status = 'discovered', duplicate_of = NULL, selection_reason = NULL,
+             last_error = NULL, updated_at = ?
+         WHERE id = ? AND status = 'skipped'`,
+      )
+      .bind(now, articleId),
+    db
+      .prepare(
+        `INSERT INTO jobs (id, kind, article_id, payload_json, idempotency_key, next_run_at, state, attempts)
+         SELECT ?, 'extract', id, '{"bypassSelection":true}', 'extract:' || id, ?, 'pending', 0
+         FROM articles
+         WHERE id = ? AND status = 'discovered' AND updated_at = ?
+         ON CONFLICT (idempotency_key) DO UPDATE SET
+           payload_json = '{"bypassSelection":true}',
+           state = 'pending',
+           attempts = 0,
+           lease_token = NULL,
+           lease_expires_at = NULL,
+           next_run_at = excluded.next_run_at,
+           last_error = NULL,
+           updated_at = excluded.next_run_at`,
+      )
+      .bind(jobId, now, articleId, now),
+  ]);
+  return (results[0]?.meta.changes ?? 0) > 0 ? { jobId } : null;
+}
+
+export async function retryAdminJob(
+  db: D1Database,
+  jobId: string,
+): Promise<{ jobId: string } | null> {
+  const row = await db
+    .prepare("SELECT id, kind, article_id, state FROM jobs WHERE id = ? AND state IN ('failed', 'deferred')")
+    .bind(jobId)
+    .first<{ id: string; kind: JobKind; article_id: string | null; state: string }>();
+  if (!row) return null;
+
+  const now = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `UPDATE jobs
+         SET state = 'pending', attempts = 0, lease_token = NULL, lease_expires_at = NULL,
+             next_run_at = ?, last_error = NULL, updated_at = ?
+         WHERE id = ? AND state IN ('failed', 'deferred')`,
+      )
+      .bind(now, now, jobId),
+  ];
+  if (row.article_id && (row.kind === "extract" || row.kind === "generate")) {
+    const nextArticleStatus = row.kind === "generate" ? "generating" : "discovered";
+    statements.push(
+      db
+        .prepare(
+          `UPDATE articles
+           SET status = ?, last_error = NULL, updated_at = ?
+           WHERE id = ? AND status = 'failed' AND published_revision_id IS NULL`,
+        )
+        .bind(nextArticleStatus, now, row.article_id),
+    );
+  }
+  const results = await db.batch(statements);
+  return (results[0]?.meta.changes ?? 0) > 0 ? { jobId } : null;
+}
+
+export type RetentionApplyResult = {
+  cutoff: string;
+  days: number;
+  deleted: {
+    article_snapshots: number;
+    explanation_revisions: number;
+    jobs: number;
+  };
+  totalDeleted: number;
+};
+
+/**
+ * Apply retention cleanup using the exact safety predicates from
+ * getSnapshotStorageReport and getRetentionReport.
+ */
+export async function applyRetention(
+  db: D1Database,
+  options: { days?: number; limit?: number; now?: Date } = {},
+): Promise<RetentionApplyResult> {
+  const days = Number.isFinite(options.days) ? Math.max(1, Math.trunc(options.days!)) : 90;
+  const limit = Number.isFinite(options.limit) ? Math.min(200, Math.max(1, Math.trunc(options.limit!))) : 20;
+  const now = options.now ?? new Date();
+  const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
+
+  const deletedJobs = await db
+    .prepare(
+      `DELETE FROM jobs
+       WHERE id IN (
+         SELECT j.id FROM jobs j
+         WHERE j.state IN ('done', 'failed')
+           AND julianday(j.updated_at) IS NOT NULL
+           AND julianday(j.updated_at) < julianday(?)
+         ORDER BY julianday(j.updated_at) ASC, j.id ASC
+         LIMIT ?
+       )`,
+    )
+    .bind(cutoff, limit)
+    .run();
+
+  const deletedRevisions = await db
+    .prepare(
+      `DELETE FROM explanation_revisions
+       WHERE id IN (
+         SELECT r.id FROM explanation_revisions r
+         JOIN articles a ON a.id = r.article_id
+         WHERE a.status = 'published'
+           AND (a.published_revision_id IS NULL OR r.id <> a.published_revision_id)
+           AND julianday(r.created_at) IS NOT NULL
+           AND julianday(r.created_at) < julianday(?)
+           AND NOT EXISTS (SELECT 1 FROM reviews v WHERE v.revision_id = r.id)
+         ORDER BY julianday(r.created_at) ASC, r.id ASC
+         LIMIT ?
+       )`,
+    )
+    .bind(cutoff, limit)
+    .run();
+
+  const deletedSnapshots = await db
+    .prepare(
+      `DELETE FROM article_snapshots
+       WHERE id IN (
+         SELECT s.id FROM article_snapshots s
+         WHERE julianday(s.fetched_at) IS NOT NULL
+           AND julianday(s.fetched_at) < julianday(?)
+           AND NOT EXISTS (SELECT 1 FROM explanation_revisions r WHERE r.snapshot_id = s.id)
+           AND NOT EXISTS (
+             SELECT 1 FROM jobs j
+             WHERE j.article_id = s.article_id AND j.state IN ('pending', 'running', 'deferred')
+           )
+           AND EXISTS (
+             SELECT 1 FROM article_snapshots newer
+             WHERE newer.article_id = s.article_id
+               AND (
+                 julianday(newer.fetched_at) > julianday(s.fetched_at)
+                 OR (julianday(newer.fetched_at) = julianday(s.fetched_at) AND newer.id > s.id)
+               )
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM article_snapshots bad
+             WHERE bad.article_id = s.article_id AND julianday(bad.fetched_at) IS NULL
+           )
+         ORDER BY julianday(s.fetched_at) ASC, s.id ASC
+         LIMIT ?
+       )`,
+    )
+    .bind(cutoff, limit)
+    .run();
+
+  const jobs = Number(deletedJobs.meta?.changes ?? 0);
+  const explanation_revisions = Number(deletedRevisions.meta?.changes ?? 0);
+  const article_snapshots = Number(deletedSnapshots.meta?.changes ?? 0);
+  return {
+    cutoff,
+    days,
+    deleted: { article_snapshots, explanation_revisions, jobs },
+    totalDeleted: article_snapshots + explanation_revisions + jobs,
+  };
 }

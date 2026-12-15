@@ -176,4 +176,30 @@ describe("GET /search", () => {
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;");
   });
+
+  it("renders highlighted body snippets and supports topic/source filters", async () => {
+    const db = setup();
+    await publishFixture(db);
+    db.sqlite.prepare("INSERT INTO topics (id, label, description, sort_order) VALUES ('databases', 'Databases', 'DBs', 10)").run();
+    db.sqlite.prepare("INSERT INTO article_topics (article_id, topic_id) VALUES ('article', 'databases')").run();
+
+    const hit = await app.fetch(
+      new Request(`https://understory.test/search?q=${TERM}&topic=databases&source=source`),
+      envFor(db),
+      ctx,
+    );
+    expect(hit.status).toBe(200);
+    const hitHtml = await hit.text();
+    expect(hitHtml).toContain("1 explainer matches");
+    expect(hitHtml).toContain("<mark>");
+    expect(hitHtml).toContain('class="search-snippet"');
+
+    const miss = await app.fetch(
+      new Request(`https://understory.test/search?q=${TERM}&topic=networking`),
+      envFor(db),
+      ctx,
+    );
+    expect(miss.status).toBe(200);
+    expect(await miss.text()).toContain("No explainers match");
+  });
 });

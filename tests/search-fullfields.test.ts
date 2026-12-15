@@ -14,13 +14,18 @@ function fullFields(): Explanation {
   for (const node of e.diagram.nodes) node.detail = `nodedetail ${node.id} marker`;
   for (const edge of e.diagram.edges) edge.label = `edgelabel ${edge.from} ${edge.to} marker`;
   for (const section of e.sections) {
+    section.blocks.push({ type: "p", runs: [{ text: "backgroundrun marker", background: true }] });
     section.blocks.push({ type: "code", language: "ts", code: "codemarker code", caption: "codecaption marker" });
     section.blocks.push({ type: "quote", runs: [{ text: "quotemarker quote" }], attribution: "quoteattribution marker" });
     section.blocks.push({ type: "note", tone: "warning", title: "notemarker title", runs: [{ text: "notemarker body" }] });
+    section.blocks.push({ type: "note", tone: "background", title: "bgnotemarker title", runs: [{ text: "bgnotemarker body" }] });
     section.blocks.push({ type: "list", ordered: true, items: [[{ text: "listmarker item" }]] });
   }
   e.eli5.body.push({ type: "note", tone: "note", title: "eli5notemarker title", runs: [{ text: "eli5notemarker body" }] });
-  for (const source of e.sources) source.note = `sourcenote ${source.id} marker`;
+  for (const source of e.sources) {
+    source.note = `sourcenote ${source.id} marker`;
+    source.sectionPath = `sectionpath ${source.id} marker`;
+  }
   return e;
 }
 
@@ -38,7 +43,7 @@ describe("searchableText full field coverage", () => {
       expect(await approveRevision(db.db, "revision-full", "reviewer", null)).not.toBeNull();
 
       const live = db.sqlite.prepare("SELECT body FROM search_index").get() as { body: string };
-      for (const marker of ["onesentence marker sentence","diagramcaption marker","nodedetail","edgelabel","codemarker code","codecaption marker","quotemarker quote","quoteattribution marker","notemarker title","notemarker body","listmarker item","eli5notemarker title","eli5notemarker body","sourcenote"])
+      for (const marker of ["onesentence marker sentence","diagramcaption marker","nodedetail","edgelabel","backgroundrun marker","codemarker code","codecaption marker","quotemarker quote","quoteattribution marker","notemarker title","notemarker body","bgnotemarker title","bgnotemarker body","listmarker item","eli5notemarker title","eli5notemarker body","sourcenote","sectionpath"])
         expect(live.body, marker).toContain(marker);
       for (const token of ["schemaVersion","evidenceIds","\"tldr\"","https"])
         expect(live.body, token).not.toContain(token);

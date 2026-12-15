@@ -24,7 +24,6 @@ const NOISE_SELECTOR = [
   "script",
   "style",
   "nav",
-  "header",
   "footer",
   "aside",
   "form",
@@ -90,6 +89,12 @@ export async function extractArticle(html: string, pageUrl: string): Promise<Ext
         element.onEndTag(() => {
           rootDepth = Math.max(0, rootDepth - 1);
         });
+      },
+    })
+    .on("header", {
+      element(element) {
+        // Strip top-level site chrome <header>, but keep <article><header> titles/intros.
+        if (rootDepth === 0) element.remove();
       },
     })
     .on("meta", {

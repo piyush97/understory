@@ -16,7 +16,13 @@ import {
   handleDiscover,
   handleLogin,
   handleLogout,
+  handleMintKey,
+  handleRegenerate,
   handleReject,
+  handleRescue,
+  handleRetryJob,
+  handleRevokeKey,
+  handleSourceStatus,
   renderAdmin,
   renderReview,
 } from "./routes/admin";
@@ -159,6 +165,12 @@ app.get("/admin", (c) => renderAdmin(c));
 app.post("/admin/login", (c) => handleLogin(c));
 app.post("/admin/logout", (c) => handleLogout(c));
 app.post("/admin/discover", (c) => handleDiscover(c));
+app.post("/admin/api-keys/mint", (c) => handleMintKey(c));
+app.post("/admin/api-keys/:id/revoke", (c) => handleRevokeKey(c));
+app.post("/admin/articles/:id/regenerate", (c) => handleRegenerate(c));
+app.post("/admin/articles/:id/rescue", (c) => handleRescue(c));
+app.post("/admin/jobs/:id/retry", (c) => handleRetryJob(c));
+app.post("/admin/sources/:id/status", (c) => handleSourceStatus(c));
 app.get("/admin/revisions/:id", (c) => renderReview(c));
 app.post("/admin/revisions/:id/approve", (c) => handleApprove(c));
 app.post("/admin/revisions/:id/reject", (c) => handleReject(c));

@@ -34,6 +34,9 @@ export async function renderArticle(c: Context<AppEnv>) {
     getAdjacentArticles(c.env.DB, article.publishedAt, article.id),
   ]);
 
+  const diagramSectionIndex = pickDiagramSectionIndex(explanation.sections);
+  const sourcesById = new Map(explanation.sources.map((s) => [s.id, s]));
+
   return c.render(
     <Layout
       title={explanation.contextHeadline}
@@ -52,18 +55,19 @@ export async function renderArticle(c: Context<AppEnv>) {
           <ContentsRail explanation={explanation} />
 
           <div class="article-main">
+            <MobileToc explanation={explanation} />
             <SummarySheet explanation={explanation} />
 
             {explanation.sections.map((section, index) => (
               <>
-                <SectionView section={section} number={index + 1} />
-                {index === 1 ? (
+                <SectionView section={section} number={index + 1} sources={sourcesById} />
+                {index === diagramSectionIndex ? (
                   <DiagramPlate diagram={explanation.diagram} figure="1" />
                 ) : null}
               </>
             ))}
 
-            <TranslationPanel explanation={explanation} />
+            <TranslationPanel explanation={explanation} sources={sourcesById} />
             <TradeoffPanel explanation={explanation} />
             <UsefulPanel explanation={explanation} />
             <SourcesPanel sources={explanation.sources} />
@@ -85,6 +89,16 @@ export async function renderArticle(c: Context<AppEnv>) {
       </article>
     </Layout>,
   );
+}
+
+function pickDiagramSectionIndex(sections: Section[]): number {
+  const match = sections.findIndex((section) =>
+    /mechanism|how|architect|design|pipeline|flow|work|system|protocol|engine|request|query|storage/i.test(
+      `${section.id} ${section.title}`,
+    ),
+  );
+  if (match !== -1) return match;
+  return Math.min(1, Math.max(0, sections.length - 1));
 }
 
 function ArticleHeader({
@@ -115,7 +129,7 @@ function ArticleHeader({
         <span>
           <a
             class="byline-source"
-            href={`/sources#source-${article.sourceId}`}
+            href={`/?source=${encodeURIComponent(article.sourceId)}`}
           >
             {article.sourceName}
           </a>
@@ -165,18 +179,41 @@ function ArticleHeader({
   );
 }
 
-function ContentsRail({ explanation }: { explanation: Explanation }) {
-  const items = [
+function tocItems(explanation: Explanation) {
+  return [
     { href: "#summary", label: "Summary", number: "00" },
     ...explanation.sections.map((section, index) => ({
       href: `#${section.id}`,
       label: section.title,
       number: String(index + 1).padStart(2, "0"),
     })),
-    { href: "#eli5", label: "The short version", number: "E" },
+    { href: "#eli5", label: "Plain-language model", number: "E" },
     { href: "#tradeoffs", label: "Trade-offs", number: "T" },
     { href: "#sources", label: "Sources", number: "S" },
   ];
+}
+
+function MobileToc({ explanation }: { explanation: Explanation }) {
+  const items = tocItems(explanation);
+  return (
+    <details class="mobile-toc">
+      <summary class="mobile-toc__summary">Contents ({items.length})</summary>
+      <ol class="contents-list">
+        {items.map((item) => (
+          <li>
+            <a href={item.href}>
+              <span class="contents-list__num">{item.number}</span>
+              <span>{item.label}</span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function ContentsRail({ explanation }: { explanation: Explanation }) {
+  const items = tocItems(explanation);
 
   return (
     <aside class="contents-rail" aria-label="Contents">
@@ -203,7 +240,7 @@ function SummarySheet({ explanation }: { explanation: Explanation }) {
     <section class="summary-sheet" id="summary" aria-labelledby="summary-title">
       <div class="summary-sheet__head">
         <h2 id="summary-title">TL;DR</h2>
-        <span class="field-label">The short version</span>
+        <span class="field-label">At a glance</span>
       </div>
       <p class="summary-sheet__sentence">{explanation.oneSentence}</p>
       <ol class="summary-list">
@@ -220,7 +257,15 @@ function SummarySheet({ explanation }: { explanation: Explanation }) {
   );
 }
 
-function SectionView({ section, number }: { section: Section; number: number }) {
+function SectionView({
+  section,
+  number,
+  sources,
+}: {
+  section: Section;
+  number: number;
+  sources: Map<string, SourceRef>;
+}) {
   return (
     <section class="article-section" id={section.id} aria-labelledby={`${section.id}-title`}>
       <h2 id={`${section.id}-title`}>
@@ -229,20 +274,26 @@ function SectionView({ section, number }: { section: Section; number: number }) 
         </span>
         {section.title}
       </h2>
-      <Blocks blocks={section.blocks} />
+      <Blocks blocks={section.blocks} sources={sources} />
     </section>
   );
 }
 
-function TranslationPanel({ explanation }: { explanation: Explanation }) {
+function TranslationPanel({
+  explanation,
+  sources,
+}: {
+  explanation: Explanation;
+  sources: Map<string, SourceRef>;
+}) {
   return (
     <section class="translation-panel" id="eli5" aria-labelledby="eli5-title">
       <div class="translation-panel__head">
-        <h2 id="eli5-title">The short version</h2>
+        <h2 id="eli5-title">Plain-language model</h2>
         <span class="field-label">ELI5</span>
       </div>
       <div class="translation-panel__body">
-        <Blocks blocks={explanation.eli5.body} />
+        <Blocks blocks={explanation.eli5.body} sources={sources} />
       </div>
       <p class="translation-panel__limit">
         <span class="field-label">Where the analogy stops</span>
@@ -316,6 +367,7 @@ function SourcesPanel({ sources }: { sources: SourceRef[] }) {
               <a href={source.url} target="_blank" rel="noopener">
                 {source.label} <IconArrowUpRight size={11} />
               </a>
+              {source.sectionPath ? <p class="source-list__path mono">Section: {source.sectionPath}</p> : null}
               {source.note ? <p>{source.note}</p> : null}
             </div>
           </li>

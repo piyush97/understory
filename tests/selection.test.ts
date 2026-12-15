@@ -5,6 +5,7 @@ import {
   findDuplicate,
   formatSelectionReason,
   isNearDuplicate,
+  preScoreCandidate,
   scoreSource,
 } from "../src/domain/selection";
 
@@ -208,5 +209,14 @@ describe("duplicate matching", () => {
     expect(duplicateWindowStart("2026-10-29T12:00:00.000Z")).toBe("2026-10-15T12:00:00.000Z");
     expect(formatSelectionReason(["a", "b", "c", "d"])).toBe("a; b; c");
     expect(formatSelectionReason(["x".repeat(600)])).toHaveLength(500);
+  });
+
+  it("pre-scores candidates from title and URL before fetching", () => {
+    const deep = preScoreCandidate("How storage engine architecture works", "https://example.com/blog/storage");
+    const release = preScoreCandidate("Widget 2.0 now available", "https://example.com/releases/widget-2");
+    const docs = preScoreCandidate("API Reference", "https://example.com/docs/api");
+    expect(deep.score).toBeGreaterThan(release.score);
+    expect(deep.forcedSkip).toBe(false);
+    expect(docs.forcedSkip).toBe(true);
   });
 });

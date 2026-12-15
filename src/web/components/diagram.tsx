@@ -16,7 +16,17 @@ export function DiagramPlate({ diagram, figure = "1", compact = false }: Diagram
         <span class="diagram-plate__hint" aria-hidden="true">
           Scroll →
         </span>
-        <span class="diagram-plate__kind">{diagram.conceptual ? "Conceptual" : "Measured"}</span>
+        <span class="diagram-plate__meta">
+          <span class="diagram-plate__kind">{diagram.conceptual ? "Conceptual" : "Measured"}</span>
+          <button
+            type="button"
+            class="diagram-plate__expand js-only"
+            data-diagram-expand
+            aria-label={`Expand ${diagram.title} diagram`}
+          >
+            Expand
+          </button>
+        </span>
       </div>
       <div
         class={compact ? "diagram-canvas diagram-canvas--compact" : "diagram-canvas"}
