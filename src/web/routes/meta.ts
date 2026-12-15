@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import type { AppEnv } from "../../shared/env";
 import {
+  getSourceById,
   listAllPublished,
   listFeedPage,
   listPublishedIndex,
@@ -75,9 +76,18 @@ export function topicFeedPath(topicId: string): string {
   return `/feed.xml?topic=${encodeURIComponent(topicId)}`;
 }
 
+export function sourceFeedPath(sourceId: string, topicId?: string | null): string {
+  const params = new URLSearchParams();
+  if (topicId) params.set("topic", topicId);
+  params.set("source", sourceId);
+  return `/feed.xml?${params.toString()}`;
+}
+
+const SOURCE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
+
 /**
- * The site RSS feed, or one topic's feed with ?topic=<id>. An unknown topic
- * is a 404 before any query, like the topic filter on the index.
+ * The site RSS feed, or a scoped feed with ?topic=<id> and/or ?source=<id>.
+ * An unknown topic or source returns 404.
  */
 export async function renderFeedXml(c: Context<AppEnv>) {
   const topicId = c.req.query("topic")?.trim() || null;
@@ -85,7 +95,19 @@ export async function renderFeedXml(c: Context<AppEnv>) {
   if (topicId && !topic) {
     return c.text("Unknown topic. See /topics for the list.", 404, { "Cache-Control": "no-store" });
   }
-  const page = await listFeedPage(c.env.DB, { limit: 50, topic: topic?.id ?? null });
+  const sourceId = c.req.query("source")?.trim() || null;
+  if (sourceId && !SOURCE_ID_PATTERN.test(sourceId)) {
+    return c.text("Unknown source. See /sources for the list.", 404, { "Cache-Control": "no-store" });
+  }
+  const source = sourceId ? await getSourceById(c.env.DB, sourceId) : null;
+  if (sourceId && !source) {
+    return c.text("Unknown source. See /sources for the list.", 404, { "Cache-Control": "no-store" });
+  }
+  const page = await listFeedPage(c.env.DB, {
+    limit: 50,
+    topic: topic?.id ?? null,
+    source: source?.id ?? null,
+  });
   const items = page.items
     .map((article) => {
       const url = absoluteUrl(c.env.SITE_URL, `/articles/${article.slug}`);
@@ -103,12 +125,26 @@ export async function renderFeedXml(c: Context<AppEnv>) {
     })
     .join("\n");
 
-  const channelTitle = topic ? `Understory: ${topic.label}` : "Understory";
-  const channelLink = absoluteUrl(c.env.SITE_URL, topic ? `/?topic=${encodeURIComponent(topic.id)}` : "/");
-  const selfLink = absoluteUrl(c.env.SITE_URL, topic ? topicFeedPath(topic.id) : "/feed.xml");
-  const channelDescription = topic
-    ? `${topic.label} explainers from Understory. ${topic.description}`
-    : "Engineering blogs, explained. Explainers with context, diagrams, and cited sources.";
+  const scopeLabel = [source?.name, topic?.label].filter(Boolean).join(" — ");
+  const channelTitle = scopeLabel ? `Understory: ${scopeLabel}` : "Understory";
+  const indexParams = new URLSearchParams();
+  if (topic) indexParams.set("topic", topic.id);
+  if (source) indexParams.set("source", source.id);
+  const indexQuery = indexParams.toString();
+  const channelLink = absoluteUrl(c.env.SITE_URL, indexQuery ? `/?${indexQuery}` : "/");
+  const selfPath = source
+    ? sourceFeedPath(source.id, topic?.id ?? null)
+    : topic
+      ? topicFeedPath(topic.id)
+      : "/feed.xml";
+  const selfLink = absoluteUrl(c.env.SITE_URL, selfPath);
+  const channelDescription = source && topic
+    ? `${topic.label} explainers from ${source.name} on Understory.`
+    : source
+      ? `Explainers from ${source.name} on Understory.`
+      : topic
+        ? `${topic.label} explainers from Understory. ${topic.description}`
+        : "Engineering blogs, explained. Explainers with context, diagrams, and cited sources.";
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>

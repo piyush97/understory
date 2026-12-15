@@ -8,6 +8,7 @@ import type { Bindings } from "../src/shared/env";
 const db = vi.hoisted(() => ({
   getAdjacentArticles: vi.fn(), getFeedLead: vi.fn(), getPublicationVersion: vi.fn(),
   getPublishedArticleBySlug: vi.fn(), getRevisionDetail: vi.fn(), getSiteState: vi.fn(),
+  getSourceById: vi.fn(),
   listAllPublished: vi.fn(), listFeedPage: vi.fn(), listPendingArticles: vi.fn(),
   listRelatedArticles: vi.fn(), listReviewQueue: vi.fn(), listSources: vi.fn(), listTopics: vi.fn(),
   listRecentSkippedArticles: vi.fn(async () => []),
@@ -88,5 +89,49 @@ describe("public routes", () => {
     const response = await fetchPage("/bookmarks");
     expect(response.status).toBe(200);
     expect(await response.text()).toMatch(/name="robots" content="noindex/);
+  });
+
+  it("filters the feed by publisher (?source=) and 404s on unknown sources", async () => {
+    db.getSourceById.mockResolvedValueOnce({
+      id: "src_cf",
+      name: "Cloudflare",
+      siteUrl: "https://blog.cloudflare.com",
+      feedUrl: null,
+      host: "blog.cloudflare.com",
+      status: "active",
+    });
+    const ok = await fetchPage("/?source=src_cf");
+    expect(ok.status).toBe(200);
+    expect(db.listFeedPage.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ source: "src_cf" }),
+    );
+    const okHtml = await ok.text();
+    expect(okHtml).toContain("Cloudflare explainers");
+    expect(okHtml).toContain("/feed.xml?source=src_cf");
+
+    db.getSourceById.mockResolvedValueOnce(null);
+    const missing = await fetchPage("/?source=src_missing");
+    expect(missing.status).toBe(404);
+
+    const invalid = await fetchPage("/?source=bad/source");
+    expect(invalid.status).toBe(404);
+    expect(db.getSourceById).toHaveBeenCalledTimes(2);
+  });
+
+  it("scopes /feed.xml by source and 404s on unknown source", async () => {
+    db.getSourceById.mockResolvedValueOnce({
+      id: "src_cf",
+      name: "Cloudflare",
+      siteUrl: "https://blog.cloudflare.com",
+      feedUrl: null,
+      host: "blog.cloudflare.com",
+      status: "active",
+    });
+    const rss = await fetchPage("/feed.xml?source=src_cf");
+    expect(rss.status).toBe(200);
+    expect(await rss.text()).toContain("<title>Understory: Cloudflare</title>");
+
+    db.getSourceById.mockResolvedValueOnce(null);
+    expect((await fetchPage("/feed.xml?source=src_missing")).status).toBe(404);
   });
 });

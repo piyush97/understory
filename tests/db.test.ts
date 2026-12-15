@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { approveRevision, claimJob, completeJob, createJob, deferJob, failExhaustedAttempts, failJob, getAdjacentArticles, getFeedLead, getPipelineStatus, getSiteState, insertArticle, listAllPublished, listFeedPage, listPublishedIndex, listRecentPublishedContent, insertRevision, listRecentSkippedArticles, listRecentSourceArticles, listReadyJobs, reconcileStaleBudgetReservations, rejectRevision, renewJobLease, requeueDuplicates, saveSnapshot, setArticleStatus } from "../src/infrastructure/db";
+import {
+  approveRevision, claimJob, completeJob, createJob, deferJob, enqueueArticleRegenerate,
+  failExhaustedAttempts, failJob, getAdjacentArticles, getFeedLead, getPipelineStatus, getSiteState,
+  insertArticle, listAllPublished, listFeedPage, listPublishedIndex, listRecentPublishedContent,
+  insertRevision, listRecentSkippedArticles, listRecentSourceArticles, listReadyJobs,
+  reconcileStaleBudgetReservations, rejectRevision, renewJobLease, requeueDuplicates,
+  rescueSkippedArticle, retryAdminJob, saveSnapshot, setArticleStatus, setSourceStatus,
+} from "../src/infrastructure/db";
 import { articleInput, seed, seedPublished, seedRevision, sqliteDb } from "./helpers/sqlite";
 
 const databases: ReturnType<typeof sqliteDb>[] = [];
@@ -1061,5 +1068,43 @@ describe("feed query plans", () => {
     const tiedNeighbors = await getAdjacentArticles(db.db, "2026-11-01T00:00:00.000Z", "p1");
     expect(tiedNeighbors.newer?.id).toBe("p2");
     expect(tiedNeighbors.older?.id).toBe("p0");
+  });
+});
+
+describe("admin operational DB helpers", () => {
+  it("enqueues regeneration without demoting a published article", async () => {
+    const db = setup();
+    seedPublished(db, { id: "pub-1", publishedAt: "2026-11-01T00:00:00.000Z" });
+    const res = await enqueueArticleRegenerate(db.db, "pub-1");
+    expect(res?.jobId).toMatch(/^job_regen_/);
+    expect(db.sqlite.prepare("SELECT status FROM articles WHERE id = 'pub-1'").get()?.status).toBe("published");
+    const job = db.sqlite.prepare("SELECT kind, payload_json, state FROM jobs WHERE id = ?").get(res!.jobId) as {
+      kind: string;
+      payload_json: string;
+      state: string;
+    };
+    expect(job.kind).toBe("extract");
+    expect(job.state).toBe("pending");
+    expect(JSON.parse(job.payload_json)).toEqual({ regenerate: true, bypassSelection: true });
+  });
+
+  it("rescues a skipped article with bypassSelection and retries a failed job", async () => {
+    const db = setup();
+    db.sqlite.exec("UPDATE articles SET status = 'skipped', selection_reason = 'low score' WHERE id = 'article'");
+    const rescued = await rescueSkippedArticle(db.db, "article");
+    expect(rescued?.jobId).toBe("job_extract_article");
+    expect(db.sqlite.prepare("SELECT status, selection_reason FROM articles WHERE id = 'article'").get())
+      .toEqual({ status: "discovered", selection_reason: null });
+
+    db.sqlite.exec("UPDATE jobs SET state = 'failed', attempts = 3, last_error = 'boom' WHERE id = 'job_extract_article'");
+    db.sqlite.exec("UPDATE articles SET status = 'failed' WHERE id = 'article'");
+    const retried = await retryAdminJob(db.db, "job_extract_article");
+    expect(retried?.jobId).toBe("job_extract_article");
+    expect(db.sqlite.prepare("SELECT state, attempts, last_error FROM jobs WHERE id = 'job_extract_article'").get())
+      .toEqual({ state: "pending", attempts: 0, last_error: null });
+    expect(db.sqlite.prepare("SELECT status FROM articles WHERE id = 'article'").get()?.status).toBe("discovered");
+
+    expect(await setSourceStatus(db.db, "source", "paused")).toBe(true);
+    expect(db.sqlite.prepare("SELECT status FROM sources WHERE id = 'source'").get()?.status).toBe("paused");
   });
 });

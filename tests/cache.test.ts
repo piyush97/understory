@@ -164,14 +164,17 @@ describe("cachePage key", () => {
     expect(keys[0]).toBe(keys[1]);
   });
 
-  it("keeps topic and cursor", async () => {
+  it("keeps topic, source, sort, page, and cursor", async () => {
     db.getPublicationVersion.mockResolvedValue("7");
     const cachePage = await load();
     const keys = stubCache();
-    await cachePage(ctx("https://x.test/?topic=db&cursor=abc&x=1"), 60, () => new Response("a"));
+    await cachePage(ctx("https://x.test/?topic=db&source=src_cf&cursor=abc&sort=newest&page=2&x=1"), 60, () => new Response("a"));
     const url = new URL(keys[0]!);
     expect(url.searchParams.get("topic")).toBe("db");
+    expect(url.searchParams.get("source")).toBe("src_cf");
     expect(url.searchParams.get("cursor")).toBe("abc");
+    expect(url.searchParams.get("sort")).toBe("newest");
+    expect(url.searchParams.get("page")).toBe("2");
     expect(url.searchParams.has("x")).toBe(false);
     expect(url.searchParams.get("__v")).toBe("7");
   });

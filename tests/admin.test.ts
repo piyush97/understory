@@ -2,19 +2,36 @@ import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../src/web/index";
 import type { Bindings } from "../src/shared/env";
-import type { SkippedArticle } from "../src/infrastructure/db";
+import type {
+  AdminSourceRow,
+  RecentPublishedArticle,
+  SkippedArticle,
+} from "../src/infrastructure/db";
 import { billingPeriodStart, sha256Hex } from "../src/web/lib/api-auth";
 import { sqliteDb } from "./helpers/sqlite";
 
 const db = vi.hoisted(() => ({
   approveRevision: vi.fn(),
   getRevisionDetail: vi.fn(),
+  getSnapshotById: vi.fn(async (): Promise<{
+    id: string;
+    articleId: string;
+    blocksJson: string;
+    wordCount: number;
+    finalUrl: string | null;
+  } | null> => null),
   listReviewQueue: vi.fn(),
   listRecentSkippedArticles: vi.fn(async (): Promise<SkippedArticle[]> => []),
+  listRecentPublishedArticles: vi.fn(async (): Promise<RecentPublishedArticle[]> => []),
+  listAdminSources: vi.fn(async (): Promise<AdminSourceRow[]> => []),
   getPipelineStatus: vi.fn(),
   rejectRevision: vi.fn(),
   countRetryableFailedArticles: vi.fn(async () => 0),
   retryFailedArticles: vi.fn(async (): Promise<string[]> => []),
+  enqueueArticleRegenerate: vi.fn(async () => ({ jobId: "job_regen_1" })),
+  rescueSkippedArticle: vi.fn(async () => ({ jobId: "job_extract_skip-1" })),
+  retryAdminJob: vi.fn(async () => ({ jobId: "job-1" })),
+  setSourceStatus: vi.fn(async () => true),
 }));
 vi.mock("../src/infrastructure/db", () => ({
   ...db,
@@ -126,7 +143,7 @@ describe("admin skipped list", () => {
     const { document } = parseHTML(await response.text());
     const section = document.querySelector('[aria-labelledby="skipped-title"]');
     expect(section?.previousElementSibling?.getAttribute("aria-labelledby")).toBe("queue-title");
-    expect(section?.nextElementSibling?.className).toBe("admin-help");
+    expect(section?.nextElementSibling?.getAttribute("aria-labelledby")).toBe("sources-admin-title");
     expect(section?.querySelector("h2")?.textContent).toBe("Recently skipped");
     expect(section?.querySelector(".section-head__meta")?.textContent).toBe("Last 20");
     const cells = section?.querySelectorAll(".admin-table__row > [role=cell]");
@@ -140,7 +157,8 @@ describe("admin skipped list", () => {
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(link?.getAttribute("rel")).toBe("noopener");
     expect(link?.textContent).toContain("Read source");
-    expect(section?.querySelectorAll("button")).toHaveLength(0);
+    expect(section?.querySelectorAll("button")).toHaveLength(1);
+    expect(section?.querySelector("button")?.textContent?.trim()).toBe("Rescue");
   });
 
   it("scopes skipped layout modifiers and labels its source, score, reason and time", async () => {
@@ -426,5 +444,135 @@ describe("admin API key management", () => {
     const orgCells = keyRowsEls.map((row) => row.querySelectorAll("[role=cell]")[1]?.textContent);
     expect(orgCells).toContain(hostile);
     expect(orgCells).toContain("Globex");
+  });
+});
+
+describe("admin operational controls and snapshot review", () => {
+  it("supports dedicated API key mint/revoke routes", async () => {
+    const minted = await app.fetch(
+      new Request("https://example.com/admin/api-keys/mint", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          origin: "https://example.com",
+          authorization: `Bearer ${env.ADMIN_TOKEN}`,
+        },
+        body: new URLSearchParams({
+          org_id: "beta",
+          org_name: "Beta",
+          request_limit: "500",
+          key_name: "ci",
+        }).toString(),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(minted.status).toBe(200);
+    const key = database.sqlite.prepare("SELECT id FROM api_keys WHERE org_id = 'beta'").get() as { id: string };
+    expect(key?.id).toBeTruthy();
+
+    const revoked = await app.fetch(
+      new Request(`https://example.com/admin/api-keys/${key.id}/revoke`, {
+        method: "POST",
+        headers: {
+          origin: "https://example.com",
+          authorization: `Bearer ${env.ADMIN_TOKEN}`,
+        },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(revoked.status).toBe(302);
+    expect(revoked.headers.get("location")).toBe("/admin?revoked=1");
+  });
+
+  it("renders recently published explainers and publisher controls", async () => {
+    db.listRecentPublishedArticles.mockResolvedValueOnce([
+      {
+        id: "art-1",
+        slug: "raft-log",
+        originalTitle: "Raft log",
+        contextHeadline: "How Raft replicates logs",
+        sourceId: "src-1",
+        sourceName: "etcd",
+        publishedRevisionId: "rev-1",
+        reviewedBy: "Understory automated validation",
+        publishedAt: "2026-11-01T00:00:00.000Z",
+        reviewedAt: "2026-11-01T00:00:00.000Z",
+      },
+    ]);
+    db.listAdminSources.mockResolvedValueOnce([
+      {
+        id: "src-1",
+        name: "etcd",
+        host: "etcd.io",
+        siteUrl: "https://etcd.io",
+        feedUrl: "https://etcd.io/feed.xml",
+        status: "active",
+        publishedCount: 3,
+        failedCount: 0,
+        totalCount: 3,
+      },
+    ]);
+
+    const { document } = parseHTML(await (await request()).text());
+    const pub = document.querySelector('[aria-labelledby="published-title"]');
+    expect(pub?.textContent).toContain("How Raft replicates logs");
+    expect(pub?.textContent).toContain("auto");
+    expect(pub?.querySelector('form[action="/admin/articles/art-1/regenerate"]')).toBeTruthy();
+
+    const sources = document.querySelector('[aria-labelledby="sources-admin-title"]');
+    expect(sources?.textContent).toContain("etcd");
+    expect(sources?.textContent).toContain("RSS/Atom");
+    expect(sources?.querySelector('form[action="/admin/sources/src-1/status"]')).toBeTruthy();
+  });
+
+  it("renders source snapshot blocks with cited evidenceIds highlighted in review", async () => {
+    const { explanation } = await import("./helpers/sqlite");
+    const revContent = structuredClone(explanation);
+    revContent.sources[0]!.evidenceIds = ["b1"];
+    db.getRevisionDetail.mockResolvedValueOnce({
+      id: "rev-1",
+      articleId: "art-1",
+      snapshotId: "snap-1",
+      status: "draft",
+      contentJson: JSON.stringify(revContent),
+      provenanceJson: "{}",
+      modelId: "model",
+      promptVersion: "explain-2",
+      schemaVersion: "1",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      reviewedAt: null,
+      reviewedBy: null,
+      reviewNote: null,
+      originalTitle: "Test",
+      canonicalUrl: "https://example.com/post",
+      sourceName: "Example",
+      articleStatus: "review",
+    });
+    db.getSnapshotById.mockResolvedValueOnce({
+      id: "snap-1",
+      articleId: "art-1",
+      wordCount: 300,
+      finalUrl: "https://example.com/post",
+      blocksJson: JSON.stringify([
+        { id: "b1", kind: "paragraph", text: "Cited paragraph <script>alert(1)</script>", sourceUrl: "https://example.com/post", headingPath: ["Mechanism"] },
+        { id: "b2", kind: "paragraph", text: "Uncited paragraph", sourceUrl: "https://example.com/post", headingPath: [] },
+      ]),
+    });
+
+    const response = await app.fetch(
+      new Request("https://example.com/admin/revisions/rev-1", {
+        headers: { authorization: `Bearer ${env.ADMIN_TOKEN}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Source snapshot");
+    expect(html).toContain("snapshot-block--cited");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>alert(1)</script>");
   });
 });

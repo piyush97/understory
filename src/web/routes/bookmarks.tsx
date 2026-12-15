@@ -24,6 +24,15 @@ export function renderBookmarks(c: Context<AppEnv>) {
         </header>
 
         <div id="bookmarks-app" data-bookmarks-page>
+          <div class="bookmarks-tools js-only">
+            <button type="button" class="button button--quiet" data-bookmarks-export>
+              Export JSON
+            </button>
+            <label class="button button--quiet bookmarks-import-label">
+              Import JSON
+              <input type="file" accept="application/json,.json" data-bookmarks-import hidden />
+            </label>
+          </div>
           <div class="bookmarks-empty" data-bookmarks-empty hidden>
             <p class="empty-sheet__title">Nothing saved yet.</p>
             <p>

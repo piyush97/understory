@@ -142,6 +142,7 @@ REQUIREMENTS
 10. Do not repeat the same point in the dek, oneSentence, and tldr. Each piece of the summary adds a different fact.
 11. A quote block copies the source excerpt word for word. If you cannot quote exactly, paraphrase in a paragraph instead.
 12. Every percentage, multiplier, duration, size, rate, or large count must appear in the source excerpt. Do not compute, round, or estimate new figures.
+13. Mark general background that is not reported in the source with a note block using "tone": "background" or with "background": true on the inline run.
 
 Return the JSON object now.`;
 }

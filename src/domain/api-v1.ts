@@ -57,7 +57,10 @@ export function sanitizeExplanation(explanation: Explanation) {
   const clean = JSON.parse(JSON.stringify(explanation)) as Explanation & {
     sources: Array<Record<string, unknown>>;
   };
-  for (const source of clean.sources) delete source.evidenceIds;
+  for (const source of clean.sources) {
+    delete source.evidenceIds;
+    delete source.sectionPath;
+  }
   clean.sections = clean.sections.map((section) => ({
     ...section,
     blocks: section.blocks.filter((block) => block.type !== "quote"),

@@ -11,7 +11,10 @@ import { explanation, seed, seedRevision, sqliteDb } from "./helpers/sqlite";
 const mocks = vi.hoisted(() => ({ generate: vi.fn(), fetchPage: vi.fn(), extract: vi.fn(), snapshot: vi.fn(), discovery: vi.fn() }));
 vi.mock("../src/pipeline/generate", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/pipeline/generate")>()), attemptGeneration: mocks.generate }));
 vi.mock("../src/pipeline/extract", () => ({ fetchArticlePage: mocks.fetchPage, extractArticle: mocks.extract, toSnapshot: mocks.snapshot }));
-vi.mock("../src/pipeline/discovery", () => ({ parseDiscoveryHtml: mocks.discovery }));
+vi.mock("../src/pipeline/discovery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/pipeline/discovery")>()),
+  parseDiscoveryHtml: mocks.discovery,
+}));
 
 let store: ReturnType<typeof sqliteDb>;
 let env: Bindings;
@@ -923,5 +926,104 @@ describe("pipeline consistency", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html></html>")));
     await runDiscovery(env, "retry");
     expect(store.sqlite.prepare("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'extract'").get()?.n).toBe(1);
+  });
+
+  it("syncs OPML feed URLs onto discovered sources without creating unused sources", async () => {
+    const now = new Date().toISOString();
+    mocks.discovery.mockReturnValue([
+      { url: "https://blog.example/post-1", publishedAt: now, sourceSiteUrl: "https://blog.example/", title: "Architecture deep dive", sourceName: "Blog" },
+    ]);
+    const opml = `<opml version="2.0"><body>
+      <outline title="Blog" xmlUrl="https://blog.example/feed.xml" htmlUrl="https://blog.example/" />
+      <outline title="Unused" xmlUrl="https://unused.example/feed.xml" htmlUrl="https://unused.example/" />
+    </body></opml>`;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.includes("opml")) return new Response(opml, { headers: { "content-type": "application/xml" } });
+      return new Response("<html></html>", { headers: { "content-type": "text/html" } });
+    }));
+
+    await runDiscovery({ ...env, OPML_URL: "https://engineeringblogs.xyz/engblogs.opml" }, "test");
+
+    const blog = store.sqlite.prepare("SELECT feed_url FROM sources WHERE host = 'blog.example'").get() as { feed_url: string | null } | undefined;
+    const unused = store.sqlite.prepare("SELECT id FROM sources WHERE host = 'unused.example'").get();
+    expect(blog?.feed_url).toBe("https://blog.example/feed.xml");
+    expect(unused).toBeUndefined();
+  });
+
+  it("prioritizes mechanism posts over release notes within the 6-post discovery cap", async () => {
+    const now = new Date().toISOString();
+    const older = new Date(Date.now() - 3600_000).toISOString();
+    mocks.discovery.mockReturnValue([
+      ...Array.from({ length: 6 }, (_, i) => ({
+        url: `https://rel${i}.example/releases/v${i}`,
+        publishedAt: now,
+        sourceSiteUrl: `https://rel${i}.example/`,
+        title: `Widget v${i} now available`,
+        sourceName: `Rel${i}`,
+      })),
+      {
+        url: "https://deep.example/post/storage-engine",
+        publishedAt: older,
+        sourceSiteUrl: "https://deep.example/",
+        title: "Inside our storage engine architecture",
+        sourceName: "Deep",
+      },
+    ]);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html></html>")));
+
+    await runDiscovery(env, "test");
+
+    const inserted = store.sqlite.prepare("SELECT canonical_url FROM articles WHERE id != 'article'").all() as Array<{ canonical_url: string }>;
+    expect(inserted.map((r) => r.canonical_url)).toContain("https://deep.example/post/storage-engine");
+  });
+
+  it("falls back to the source's RSS feed when the article URL returns 403", async () => {
+    store.sqlite.prepare("UPDATE sources SET feed_url = 'https://example.com/feed.xml' WHERE id = 'source'").run();
+    await extractJob("Blocked", "https://example.com/blocked", 900, [{ kind: "paragraph", text: textWords(900) }]);
+    mocks.fetchPage.mockRejectedValue(new PublicFetchError(403));
+    const rss = `<rss version="2.0"><channel><item>
+      <title>Blocked</title>
+      <link>https://example.com/blocked</link>
+      <description><![CDATA[<p>${textWords(250)}</p>]]></description>
+    </item></channel></rss>`;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(rss, { headers: { "content-type": "application/rss+xml" } })));
+    mocks.snapshot.mockReturnValue(snapshotFor([{ kind: "paragraph", text: textWords(250) }], 250, "https://example.com/blocked"));
+
+    const result = await processJob(env, "job");
+    expect(result.ok).toBe(true);
+    expect(store.sqlite.prepare("SELECT status FROM articles WHERE id = 'article'").get()?.status).toBe("generating");
+  });
+
+  it("bypasses the selection gate when payload.bypassSelection is true", async () => {
+    env.SELECTION_ENFORCE = "true";
+    await extractJob("Widget v2 is now available", "https://example.com/releases/widget-v2", 350, [
+      { kind: "paragraph", text: textWords(350) },
+    ]);
+    store.sqlite.prepare("UPDATE jobs SET payload_json = '{\"bypassSelection\":true}' WHERE id = 'job'").run();
+
+    const result = await processJob(env, "job");
+    expect(result.ok).toBe(true);
+    expect(store.sqlite.prepare("SELECT status FROM articles WHERE id = 'article'").get()?.status).toBe("generating");
+  });
+
+  it("regenerates a published article without taking the live revision offline", async () => {
+    env.AUTO_PUBLISH = "true";
+    existingRevision("published");
+    store.sqlite.exec("UPDATE articles SET status = 'published', published_revision_id = 'revision'");
+    store.sqlite.prepare("INSERT INTO article_snapshots (id, article_id, source_hash, blocks_json, word_count, extractor_version, fetched_at) VALUES ('snap_regen', 'article', 'hash_regen', '[]', 300, 'test', ?)").run(new Date().toISOString());
+    await createJob(store.db, {
+      id: "job_regen",
+      kind: "generate",
+      articleId: "article",
+      payload: { snapshotId: "snap_regen", regenerate: true },
+      idempotencyKey: "generate:regen-test",
+    });
+    mocks.generate.mockResolvedValue({ ok: false, explanation: null, issues: [{ path: "tldr", message: "bad" }], rawText: "{}", usage: null });
+
+    const failed = await processJob(env, "job_regen");
+    expect(failed.ok).toBe(false);
+    expect(store.sqlite.prepare("SELECT status, published_revision_id FROM articles WHERE id = 'article'").get())
+      .toEqual({ status: "published", published_revision_id: "revision" });
   });
 });

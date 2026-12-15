@@ -2,7 +2,8 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../shared/env";
 import { listSources } from "../../infrastructure/db";
 import { Layout } from "../components/layout";
-import { IconArrowUpRight } from "../components/icons";
+import { IconArrowUpRight, IconRss } from "../components/icons";
+import { sourceFeedPath } from "./meta";
 import { plural } from "../lib/format";
 
 export async function renderSources(c: Context<AppEnv>) {
@@ -40,9 +41,31 @@ export async function renderSources(c: Context<AppEnv>) {
           {sources.map((source) => (
             <div class="source-table__row" role="row" id={`source-${source.id}`}>
               <span role="cell" class="source-table__name">
-                <a href={source.siteUrl} target="_blank" rel="noopener">
-                  {source.name} <IconArrowUpRight size={10} />
-                </a>
+                {source.explainedCount > 0 ? (
+                  <>
+                    <a href={`/?source=${encodeURIComponent(source.id)}`}>{source.name}</a>{" "}
+                    <a
+                      class="source-table__ext"
+                      href={source.siteUrl}
+                      target="_blank"
+                      rel="noopener"
+                      aria-label={`Visit ${source.name} blog`}
+                    >
+                      <IconArrowUpRight size={10} />
+                    </a>{" "}
+                    <a
+                      class="source-table__rss"
+                      href={sourceFeedPath(source.id)}
+                      aria-label={`${source.name} RSS feed`}
+                    >
+                      <IconRss size={11} />
+                    </a>
+                  </>
+                ) : (
+                  <a href={source.siteUrl} target="_blank" rel="noopener">
+                    {source.name} <IconArrowUpRight size={10} />
+                  </a>
+                )}
               </span>
               <span role="cell" class="source-table__host mono">
                 {source.host}

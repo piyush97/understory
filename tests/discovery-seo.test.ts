@@ -9,6 +9,7 @@ import type { PublishedArticle } from "../src/domain/article";
 const db = vi.hoisted(() => ({
   getAdjacentArticles: vi.fn(), getFeedLead: vi.fn(), getPublicationVersion: vi.fn(),
   getPublishedArticleBySlug: vi.fn(), getRevisionDetail: vi.fn(), getSiteState: vi.fn(),
+  getSourceById: vi.fn(),
   listAllPublished: vi.fn(), listFeedPage: vi.fn(), listPendingArticles: vi.fn(),
   listRelatedArticles: vi.fn(), listReviewQueue: vi.fn(), listSources: vi.fn(), listTopics: vi.fn(),
   listRecentSkippedArticles: vi.fn(async () => []),

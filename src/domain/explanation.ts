@@ -10,6 +10,7 @@ export const inlineSchema = z.object({
   code: z.boolean().optional(),
   strong: z.boolean().optional(),
   em: z.boolean().optional(),
+  background: z.boolean().optional(),
 });
 
 export type Inline = z.infer<typeof inlineSchema>;
@@ -37,7 +38,7 @@ export const blockSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("note"),
-    tone: z.enum(["note", "warning"]),
+    tone: z.enum(["note", "warning", "background"]),
     title: z.string().min(1).max(120),
     runs: z.array(inlineSchema).min(1).max(40),
   }),
@@ -86,6 +87,7 @@ export const sourceRefSchema = z.object({
   label: z.string().min(2).max(180),
   url: z.string().url().max(600),
   note: z.string().max(240).optional(),
+  sectionPath: z.string().max(180).optional(),
   evidenceIds: z.array(z.string().min(1).max(40)).max(12).optional(),
 });
 
@@ -302,6 +304,7 @@ export function searchableText(explanation: Explanation): string {
   for (const source of explanation.sources) {
     parts.push(source.label);
     if (source.note) parts.push(source.note);
+    if (source.sectionPath) parts.push(source.sectionPath);
   }
 
   return parts.map((part) => part.trim()).filter(Boolean).join("\n");

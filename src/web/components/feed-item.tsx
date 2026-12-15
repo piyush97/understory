@@ -7,6 +7,7 @@ type FeedItemProps = {
   article: ArticleWithSource;
   index: number;
   pending?: boolean;
+  snippet?: string | null;
 };
 
 const PENDING_LABEL: Record<string, string> = {
@@ -17,7 +18,7 @@ const PENDING_LABEL: Record<string, string> = {
   failed: "Paused",
 };
 
-export function FeedItem({ article, index, pending = false }: FeedItemProps) {
+export function FeedItem({ article, index, pending = false, snippet = null }: FeedItemProps) {
   const rank = String(index).padStart(2, "0");
   const headline = article.contextHeadline ?? article.originalTitle;
   const dek = article.dek ?? article.summary ?? "";
@@ -51,6 +52,8 @@ export function FeedItem({ article, index, pending = false }: FeedItemProps) {
         </h3>
 
         {dek ? <p class="feed-item__dek">{dek}</p> : null}
+
+        {snippet ? <SnippetView snippet={snippet} /> : null}
 
         <p class="feed-item__origin">
           <span class="feed-item__origin-label">Original</span>{" "}
@@ -91,5 +94,20 @@ export function FeedItem({ article, index, pending = false }: FeedItemProps) {
         </div>
       </div>
     </article>
+  );
+}
+
+function SnippetView({ snippet }: { snippet: string }) {
+  const parts = snippet.split(/(\u0001[^\u0002]*\u0002)/g);
+  return (
+    <p class="search-snippet">
+      {parts.map((part) =>
+        part.startsWith("\u0001") && part.endsWith("\u0002") ? (
+          <mark>{part.slice(1, -1)}</mark>
+        ) : (
+          part
+        ),
+      )}
+    </p>
   );
 }

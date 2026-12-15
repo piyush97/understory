@@ -7,15 +7,23 @@ import { pingIndexNow } from "../../shared/indexnow";
 import {
   approveRevision,
   countRetryableFailedArticles,
-  getRevisionDetail,
-  MAX_FAILED_RETRIES_PER_RUN,
+  enqueueArticleRegenerate,
   getPipelineStatus,
+  getRevisionDetail,
+  getSnapshotById,
+  listAdminSources,
+  listRecentPublishedArticles,
   listRecentSkippedArticles,
   listReviewQueue,
+  MAX_FAILED_RETRIES_PER_RUN,
   rejectRevision,
+  rescueSkippedArticle,
+  retryAdminJob,
   retryFailedArticles,
+  setSourceStatus,
   withdrawArticle,
 } from "../../infrastructure/db";
+import type { SourceBlock } from "../../domain/source";
 import {
   createApiKey,
   listApiKeys,
@@ -87,11 +95,13 @@ export async function renderAdmin(
 
   const now = new Date();
   const periodStart = billingPeriodStart(now);
-  const [queue, skipped, pipeline, retryable, apiOrgs, apiKeys] = await Promise.all([
+  const [queue, skipped, pipeline, retryable, published, adminSources, apiOrgs, apiKeys] = await Promise.all([
     listReviewQueue(c.env.DB),
     listRecentSkippedArticles(c.env.DB),
     getPipelineStatus(c.env.DB).catch(() => null),
     countRetryableFailedArticles(c.env.DB).catch(() => null),
+    listRecentPublishedArticles(c.env.DB).catch(() => null),
+    listAdminSources(c.env.DB).catch(() => null),
     listApiOrgSummaries(c.env.DB, periodStart).catch(() => null),
     listApiKeys(c.env.DB).catch(() => null),
   ]);
@@ -101,6 +111,10 @@ export async function renderAdmin(
   const rejected = c.req.query("rejected") === "1";
   const retried = c.req.query("retried");
   const withdrawn = c.req.query("withdrawn");
+  const regenerated = c.req.query("regenerated") === "1";
+  const rescued = c.req.query("rescued") === "1";
+  const retriedJob = c.req.query("retried_job") === "1";
+  const sourceUpdated = c.req.query("source_updated") === "1";
   const notice =
     options.notice ??
     (c.req.query("revoked") === "1"
@@ -171,6 +185,26 @@ export async function renderAdmin(
               : `${retried} failed ${retried === "1" ? "article" : "articles"} queued for another pass.`}
           </p>
         ) : null}
+        {regenerated ? (
+          <p class="admin-flash" role="status">
+            Regeneration job queued. The current explainer stays live until the new revision publishes.
+          </p>
+        ) : null}
+        {rescued ? (
+          <p class="admin-flash" role="status">
+            Skipped article re-queued with selection-gate bypass.
+          </p>
+        ) : null}
+        {retriedJob ? (
+          <p class="admin-flash" role="status">
+            Job re-queued for another attempt.
+          </p>
+        ) : null}
+        {sourceUpdated ? (
+          <p class="admin-flash" role="status">
+            Publisher status updated.
+          </p>
+        ) : null}
 
         <div class="admin-stats">
           <div>
@@ -217,10 +251,17 @@ export async function renderAdmin(
                   <h3>Recent failed and deferred jobs</h3>
                   <ul>
                     {pipeline.recent.map((job) => (
-                      <li>
-                        <strong>{job.articleTitle ?? "Discovery"}</strong>: {job.kind}, {job.state}.
-                        {" "}{job.reason}. <time dateTime={job.updatedAt}>{relativeDate(job.updatedAt)}</time>
-                        {" "}<span class="admin-help__fineprint">Job {job.id}</span>
+                      <li class="admin-pipeline__item">
+                        <span>
+                          <strong>{job.articleTitle ?? "Discovery"}</strong>: {job.kind}, {job.state}.
+                          {" "}{job.reason}. <time dateTime={job.updatedAt}>{relativeDate(job.updatedAt)}</time>
+                          {" "}<span class="admin-help__fineprint">Job {job.id}</span>
+                        </span>
+                        <form class="admin-inline-form" method="post" action={`/admin/jobs/${encodeURIComponent(job.id)}/retry`}>
+                          <button class="button button--quiet button--xs" type="submit">
+                            Retry
+                          </button>
+                        </form>
                       </li>
                     ))}
                   </ul>
@@ -296,6 +337,70 @@ export async function renderAdmin(
               Withdraw explainer
             </button>
           </form>
+        </section>
+
+        <section class="admin-queue" aria-labelledby="published-title">
+          <div class="section-head">
+            <h2 id="published-title">Recently published</h2>
+            <span class="section-head__meta">Last 20</span>
+          </div>
+          {published === null ? (
+            <p class="admin-help__fineprint">Published list unavailable. Refresh this page to retry.</p>
+          ) : published.length === 0 ? (
+            <p class="admin-help__fineprint">No published explainers yet.</p>
+          ) : (
+            <div class="admin-table" role="table" aria-label="Recently published">
+              <div class="admin-table__head" role="row">
+                <span role="columnheader">Explainer</span>
+                <span role="columnheader">Source</span>
+                <span role="columnheader">Review</span>
+                <span role="columnheader">Published</span>
+                <span role="columnheader" />
+              </div>
+              {published.map((item) => {
+                const isAuto = !item.reviewedBy || item.reviewedBy === "Understory automated validation";
+                return (
+                  <div class="admin-table__row" role="row">
+                    <span role="cell" class="admin-table__title">
+                      <a href={`/articles/${item.slug}`}>{item.contextHeadline ?? item.originalTitle}</a>
+                    </span>
+                    <span role="cell">{item.sourceName}</span>
+                    <span role="cell">
+                      <span class={`status-tag ${isAuto ? "status-tag--draft" : "status-tag--active"}`}>
+                        {isAuto ? "auto" : "human"}
+                      </span>
+                    </span>
+                    <span role="cell">{relativeDate(item.reviewedAt ?? item.publishedAt)}</span>
+                    <span role="cell" class="admin-table__action admin-table__actions-group">
+                      <form class="admin-inline-form" method="post" action={`/admin/articles/${encodeURIComponent(item.id)}/regenerate`}>
+                        <button class="button button--quiet button--xs" type="submit">
+                          Regenerate
+                        </button>
+                      </form>
+                      <details class="admin-withdraw-details">
+                        <summary class="text-link">Withdraw</summary>
+                        <form class="admin-inline-withdraw" method="post" action="/admin/discover">
+                          <input type="hidden" name="action" value="withdraw" />
+                          <input type="hidden" name="slug" value={item.slug} />
+                          <input
+                            name="note"
+                            required
+                            minlength={3}
+                            maxlength={800}
+                            placeholder="Reason for withdrawal"
+                            aria-label={`Reason for withdrawing ${item.slug}`}
+                          />
+                          <button class="button button--quiet button--xs" type="submit">
+                            Confirm
+                          </button>
+                        </form>
+                      </details>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         <section class="admin-queue admin-api" aria-labelledby="api-title">
@@ -428,9 +533,7 @@ export async function renderAdmin(
                       </span>
                       <span role="cell" class="admin-table__action">
                         {key.revokedAt === null ? (
-                          <form method="post" action="/admin/discover">
-                            <input type="hidden" name="action" value="revoke-key" />
-                            <input type="hidden" name="key_id" value={key.id} />
+                          <form method="post" action={`/admin/api-keys/${encodeURIComponent(key.id)}/revoke`}>
                             <button
                               class="button button--quiet"
                               type="submit"
@@ -452,8 +555,7 @@ export async function renderAdmin(
                 or logged. New organizations start on a 14-day trial; existing organizations keep
                 their status and only the name and monthly limit are updated.
               </p>
-              <form class="admin-action-form admin-api-form" method="post" action="/admin/discover">
-                <input type="hidden" name="action" value="mint-key" />
+              <form class="admin-action-form admin-api-form" method="post" action="/admin/api-keys/mint">
                 <div>
                   <label for="api-org-id">Organization ID</label>
                   <input
@@ -593,15 +695,70 @@ export async function renderAdmin(
                     <span class="admin-table__label">Skipped</span>
                     <span class="admin-table__value">{relativeDate(article.skippedAt)}</span>
                   </span>
-                  <span role="cell" class="admin-table__action">
+                  <span role="cell" class="admin-table__action admin-table__actions-group">
                     <a class="text-link" href={article.canonicalUrl} target="_blank" rel="noopener">
                       Read source <IconArrowUpRight size={13} />
                     </a>
+                    <form class="admin-inline-form" method="post" action={`/admin/articles/${encodeURIComponent(article.id)}/rescue`}>
+                      <button class="button button--quiet button--xs" type="submit">
+                        Rescue
+                      </button>
+                    </form>
                   </span>
                 </div>
               ))}
             </div>
           )}
+        </section>
+
+        <section class="admin-queue" aria-labelledby="sources-admin-title">
+          <details class="admin-sources-details">
+            <summary class="section-head">
+              <h2 id="sources-admin-title">Publishers</h2>
+              <span class="section-head__meta">
+                {adminSources ? `${adminSources.length} sources` : "Unavailable"}
+              </span>
+            </summary>
+            {adminSources === null ? (
+              <p class="admin-help__fineprint">Publisher list unavailable. Refresh this page to retry.</p>
+            ) : adminSources.length === 0 ? (
+              <p class="admin-help__fineprint">No publishers yet.</p>
+            ) : (
+              <div class="admin-table" role="table" aria-label="Publishers">
+                <div class="admin-table__head" role="row">
+                  <span role="columnheader">Publisher</span>
+                  <span role="columnheader">Feed</span>
+                  <span role="columnheader">Published / Failed</span>
+                  <span role="columnheader">Status</span>
+                  <span role="columnheader" />
+                </div>
+                {adminSources.map((src) => (
+                  <div class="admin-table__row" role="row">
+                    <span role="cell" class="admin-table__title">
+                      {src.name}
+                      <br />
+                      <span class="mono admin-help__fineprint">{src.host}</span>
+                    </span>
+                    <span role="cell">{src.feedUrl ? "RSS/Atom" : "None"}</span>
+                    <span role="cell">
+                      {src.publishedCount} / {src.failedCount}
+                    </span>
+                    <span role="cell">
+                      <span class={`status-tag status-tag--${src.status}`}>{src.status}</span>
+                    </span>
+                    <span role="cell" class="admin-table__action">
+                      <form class="admin-inline-form" method="post" action={`/admin/sources/${encodeURIComponent(src.id)}/status`}>
+                        <input type="hidden" name="status" value={src.status === "paused" ? "active" : "paused"} />
+                        <button class="button button--quiet button--xs" type="submit">
+                          {src.status === "paused" ? "Resume" : "Pause"}
+                        </button>
+                      </form>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </details>
         </section>
 
         <section class="admin-help">
@@ -809,6 +966,82 @@ async function withdraw(c: Context<AppEnv>, reviewer: string, body: Record<strin
   return c.redirect("/admin?withdrawn=1");
 }
 
+export async function handleMintKey(c: Context<AppEnv>) {
+  const auth = await authorize(c);
+  if (!auth.ok) return c.text("Unauthorized", 401);
+  const body = await c.req.parseBody();
+  return mintApiKey(c, body);
+}
+
+export async function handleRevokeKey(c: Context<AppEnv>) {
+  const auth = await authorize(c);
+  if (!auth.ok) return c.text("Unauthorized", 401);
+  const keyId = c.req.param("id")?.trim() ?? "";
+  if (!keyId) {
+    return renderAdmin(c, { notice: { kind: "error", message: "Choose a key to revoke." } });
+  }
+  const revoked = await revokeApiKey(c.env.DB, keyId, new Date());
+  return c.redirect(`/admin?revoked=${revoked ? 1 : 0}`);
+}
+
+export async function handleRegenerate(c: Context<AppEnv>) {
+  const auth = await authorize(c);
+  if (!auth.ok) return c.text("Unauthorized", 401);
+  const id = c.req.param("id")?.trim() ?? "";
+  if (!id) return c.notFound();
+  const result = await enqueueArticleRegenerate(c.env.DB, id);
+  if (!result) return c.notFound();
+  try {
+    await c.env.PIPELINE_QUEUE.send({ kind: "job", jobId: result.jobId });
+  } catch {
+    // Ready-job sweep picks up the job if the queue is unavailable.
+  }
+  return c.redirect("/admin?regenerated=1");
+}
+
+export async function handleRescue(c: Context<AppEnv>) {
+  const auth = await authorize(c);
+  if (!auth.ok) return c.text("Unauthorized", 401);
+  const id = c.req.param("id")?.trim() ?? "";
+  if (!id) return c.notFound();
+  const result = await rescueSkippedArticle(c.env.DB, id);
+  if (!result) return c.notFound();
+  try {
+    await c.env.PIPELINE_QUEUE.send({ kind: "job", jobId: result.jobId });
+  } catch {
+    // Ready-job sweep picks up the job if the queue is unavailable.
+  }
+  return c.redirect("/admin?rescued=1");
+}
+
+export async function handleRetryJob(c: Context<AppEnv>) {
+  const auth = await authorize(c);
+  if (!auth.ok) return c.text("Unauthorized", 401);
+  const id = c.req.param("id")?.trim() ?? "";
+  if (!id) return c.notFound();
+  const result = await retryAdminJob(c.env.DB, id);
+  if (!result) return c.notFound();
+  try {
+    await c.env.PIPELINE_QUEUE.send({ kind: "job", jobId: result.jobId });
+  } catch {
+    // Ready-job sweep picks up the job if the queue is unavailable.
+  }
+  return c.redirect("/admin?retried_job=1");
+}
+
+export async function handleSourceStatus(c: Context<AppEnv>) {
+  const auth = await authorize(c);
+  if (!auth.ok) return c.text("Unauthorized", 401);
+  const id = c.req.param("id")?.trim() ?? "";
+  if (!id) return c.notFound();
+  const body = await c.req.parseBody();
+  const status = body.status === "paused" ? "paused" : body.status === "active" ? "active" : null;
+  if (!status) return c.text("Invalid status", 400);
+  const ok = await setSourceStatus(c.env.DB, id, status);
+  if (!ok) return c.notFound();
+  return c.redirect("/admin?source_updated=1");
+}
+
 export async function renderReview(c: Context<AppEnv>) {
   const auth = await authorize(c);
   if (!auth.ok) return c.redirect("/admin");
@@ -821,6 +1054,11 @@ export async function renderReview(c: Context<AppEnv>) {
   const explanation = parseExplanation(revision.contentJson);
   const provenance = parseProvenance(revision.provenanceJson);
   const validation = explanation ? validateExplanation(explanation) : null;
+  const snapshot = await getSnapshotById(c.env.DB, revision.snapshotId).catch(() => null);
+  const snapshotBlocks = parseSnapshotBlocks(snapshot?.blocksJson);
+  const citedEvidenceIds = new Set<string>(
+    (explanation?.sources ?? []).flatMap((source) => source.evidenceIds ?? []),
+  );
   const site = c.get("site");
 
   return c.render(
@@ -901,7 +1139,7 @@ export async function renderReview(c: Context<AppEnv>) {
               <DiagramPlate diagram={explanation.diagram} figure="1" compact />
 
               <div class="admin-preview__section">
-                <h3>The short version</h3>
+                <h3>Plain-language model</h3>
                 <Blocks blocks={explanation.eli5.body} />
                 <p class="admin-help__fineprint">Limit: {explanation.eli5.limit}</p>
               </div>
@@ -994,6 +1232,32 @@ export async function renderReview(c: Context<AppEnv>) {
               <a class="text-link" href="/admin">
                 Back to the desk
               </a>
+
+              {snapshotBlocks.length > 0 ? (
+                <section class="sheet-card snapshot-panel" aria-labelledby="snapshot-title">
+                  <div class="sheet-card__head">
+                    <span class="field-label" id="snapshot-title">Source snapshot</span>
+                    <span class="mono">{snapshotBlocks.length} blocks</span>
+                  </div>
+                  <div class="snapshot-list">
+                    {snapshotBlocks.map((block) => {
+                      const cited = citedEvidenceIds.has(block.id);
+                      return (
+                        <div class={cited ? "snapshot-block snapshot-block--cited" : "snapshot-block"}>
+                          <div class="snapshot-block__meta">
+                            <span class="mono">{block.id}</span>
+                            {cited ? <span class="status-tag status-tag--active">cited</span> : null}
+                            {block.headingPath.length > 0 ? (
+                              <span class="snapshot-block__path">{block.headingPath.join(" > ")}</span>
+                            ) : null}
+                          </div>
+                          <p class="snapshot-block__text">{block.text}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
             </aside>
           </div>
         )}
@@ -1033,4 +1297,21 @@ export async function handleReject(c: Context<AppEnv>) {
   const ok = await rejectRevision(c.env.DB, id, auth.reviewer, note);
   if (!ok) return c.notFound();
   return c.redirect("/admin?rejected=1");
+}
+
+function parseSnapshotBlocks(raw: string | undefined): SourceBlock[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is SourceBlock =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as SourceBlock).id === "string" &&
+        typeof (item as SourceBlock).text === "string",
+    );
+  } catch {
+    return [];
+  }
 }

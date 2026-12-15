@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { getSnapshotStorageReport } from "../src/infrastructure/db";
+import { applyRetention, getSnapshotStorageReport } from "../src/infrastructure/db";
 import {
   formatStorageAudit,
   parseStorageAuditArgs,
   type StorageAuditArgs,
 } from "../scripts/storage-audit";
-import { formatRetention, getRetentionReport, parseRetentionArgs } from "../scripts/retention";
+import { formatRetention, formatRetentionApply, getRetentionReport, parseRetentionArgs } from "../scripts/retention";
 import { sqliteDb } from "./helpers/sqlite";
 
 const NOW = new Date("2026-11-03T12:00:00.000Z");
@@ -345,14 +345,22 @@ async function retention(db: ReturnType<typeof sqliteDb>, limit = 20, days = 30)
 }
 
 describe("retention arguments", () => {
-  it("defaults to 90 days and reuses the audit target contract", () => {
-    expect(parseRetentionArgs(["--remote", "--json", "--limit", "5"])).toEqual<StorageAuditArgs>({
-      mode: "remote", json: true, days: 90, limit: 5,
+  it("defaults to 90 days, read-only, and reuses the audit target contract", () => {
+    expect(parseRetentionArgs(["--remote", "--json", "--limit", "5"])).toEqual({
+      mode: "remote", json: true, days: 90, limit: 5, apply: false, confirmBackup: false,
     });
     expect(() => parseRetentionArgs([])).toThrow(/exactly one of --local or --remote/);
   });
 
-  it.each(["--delete", "--apply", "--force", "--write", "--purge", "--prune"])(
+  it("requires --confirm-backup when --apply is passed", () => {
+    expect(() => parseRetentionArgs(["--local", "--apply"])).toThrow(/--confirm-backup/);
+    expect(() => parseRetentionArgs(["--local", "--confirm-backup"])).toThrow(/--apply/);
+    expect(parseRetentionArgs(["--local", "--apply", "--confirm-backup"])).toEqual({
+      mode: "local", json: false, days: 90, limit: 20, apply: true, confirmBackup: true,
+    });
+  });
+
+  it.each(["--delete", "--force", "--write", "--purge", "--prune"])(
     "refuses destructive %s before any query",
     (flag) => {
       expect(() => parseRetentionArgs(["--local", flag])).toThrow(/read-only/);
@@ -465,7 +473,8 @@ describe("retention candidates", () => {
     await retention(db);
     expect(db.sqlite.prepare("SELECT * FROM jobs ORDER BY id").all()).toEqual(before);
     const source = readFileSync(new URL("../scripts/retention.ts", import.meta.url), "utf8");
-    expect(source).not.toMatch(/\b(DELETE|UPDATE|DROP|INSERT|REPLACE|ALTER)\b/i);
+    expect(source).toContain("args.apply && args.confirmBackup");
+    expect(source).not.toMatch(/\b(UPDATE|DROP|INSERT|ALTER)\b/i);
   });
 });
 
@@ -492,5 +501,34 @@ describe("retention output", () => {
     expect(human).toContain("article_snapshots: 1 candidates, 10 bytes");
     expect(human).toMatch(/no rows were deleted/i);
     expect(human).toContain("oldest first");
+  });
+
+  it("applies retention only to eligible old candidates and formats the result", async () => {
+    const db = setup();
+    insertArticle(db, "article");
+    insertArticle(db, "active");
+    insertSnapshot(db, { id: "old-snap", articleId: "article", fetchedAt: daysAgo(50) });
+    insertSnapshot(db, { id: "rev-snap", articleId: "article", fetchedAt: daysAgo(2) });
+    insertSnapshot(db, { id: "new-snap", articleId: "article", fetchedAt: daysAgo(1) });
+    insertRevision(db, { id: "pub-rev", articleId: "article", snapshotId: "new-snap", status: "published", createdAt: daysAgo(50) });
+    insertRevision(db, { id: "old-rev", articleId: "article", snapshotId: "rev-snap", status: "draft", createdAt: daysAgo(50) });
+    db.sqlite.prepare("UPDATE articles SET published_revision_id = 'pub-rev' WHERE id = 'article'").run();
+    insertJob(db, { id: "done-old", articleId: "article", state: "done", updatedAt: daysAgo(50) });
+    insertJob(db, { id: "pending-old", articleId: "active", state: "pending", updatedAt: daysAgo(50) });
+
+    const applied = await applyRetention(db.db, { days: 30, limit: 20, now: NOW });
+    expect(applied.deleted).toEqual({ article_snapshots: 1, explanation_revisions: 1, jobs: 1 });
+    expect(applied.totalDeleted).toBe(3);
+
+    expect(db.sqlite.prepare("SELECT id FROM article_snapshots ORDER BY id").all()).toEqual([
+      { id: "new-snap" },
+      { id: "rev-snap" },
+    ]);
+    expect(db.sqlite.prepare("SELECT id FROM explanation_revisions").all()).toEqual([{ id: "pub-rev" }]);
+    expect(db.sqlite.prepare("SELECT id FROM jobs").all()).toEqual([{ id: "pending-old" }]);
+
+    const text = formatRetentionApply(applied, "local", false);
+    expect(text).toContain("Target: local (applied)");
+    expect(text).toContain("Deleted total: 3 rows");
   });
 });

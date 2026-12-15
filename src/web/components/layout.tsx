@@ -103,9 +103,20 @@ export function Layout({
               <span class="brand__name">Understory</span>
               <span class="brand__tagline">Engineering blogs, explained</span>
             </a>
-            <div class="stamp" aria-hidden="true">
-              <span class="stamp__row">Field notes</span>
-              <span class="stamp__row stamp__row--strong">Issue {issue}</span>
+            <div class="masthead__right">
+              <button
+                type="button"
+                class="theme-toggle js-only"
+                data-theme-toggle
+                aria-label="Switch color theme"
+                aria-pressed="false"
+              >
+                Dark
+              </button>
+              <div class="stamp" aria-hidden="true">
+                <span class="stamp__row">Field notes</span>
+                <span class="stamp__row stamp__row--strong">Issue {issue}</span>
+              </div>
             </div>
           </div>
           <div class="masthead__rule" />

@@ -214,6 +214,34 @@ describe("diagram rendering", () => {
     });
     expect(svg).toContain("dg-actors");
     expect(svg).toContain("dg-messages");
+    expect(svg).toContain("dg-edge-pill");
     expect(svg).toContain("request");
+  });
+
+  it("links diagram citations to the matching #source-sN entry", () => {
+    const svg = renderDiagramSvg({
+      kind: "flow",
+      title: "Cited flow",
+      description: "A flow diagram with node and edge citations.",
+      conceptual: true,
+      nodes: [
+        { id: "a", label: "First node with a longer wrapped label", detail: "Detail text", cite: "s1" },
+        { id: "b", label: "Middle node", cite: "s1" },
+        { id: "c", label: "Last node", cite: "s1" },
+      ],
+      edges: [
+        { from: "a", to: "b", label: "step 1", cite: "s1" },
+        { from: "b", to: "c", label: "step 2", cite: "s1" },
+        { from: "a", to: "c", label: "skip edge", cite: "s1" },
+        { from: "c", to: "a", label: "retry loop", cite: "s1" },
+      ],
+    });
+    expect(svg).toContain('href="#source-s1"');
+    expect(svg).not.toContain('href="#sources"');
+    expect(svg).toContain('class="dg-edge-pill"');
+    // 2-line label ends around y + 25 + 32 = y + 57; detailY must be strictly below it.
+    const boxY = Number(/class="dg-node"[^>]*data-node="a"[^>]*>\s*<rect[^>]*y="([\d.]+)"/.exec(svg)?.[1] ?? "0");
+    const detailY = Number(/class="dg-node-detail"[^>]*y="([\d.]+)"/.exec(svg)?.[1] ?? "0");
+    expect(detailY).toBeGreaterThan(boxY + 57);
   });
 });

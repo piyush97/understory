@@ -13,8 +13,10 @@ import {
   duplicateWindowStart,
   findDuplicate,
   formatSelectionReason,
+  preScoreCandidate,
   scoreSource,
   SELECTION_DUPLICATE_WINDOW_DAYS,
+  SELECTION_MIN_SCORE,
 } from "../domain/selection";
 import {
   claimJob,
@@ -30,6 +32,7 @@ import {
   getArticleRow,
   getMeta,
   getSnapshotById,
+  getSourceById,
   insertArticle,
   insertRevision,
   listReadyJobs,
@@ -44,12 +47,13 @@ import {
   saveSnapshot,
   setArticleStatus,
   setMeta,
+  setSourceFeedUrl,
   upsertSource,
 } from "../infrastructure/db";
 import { bool, dailyNeuronBudget, retryFailedPerDay, type Bindings, type QueueMessage } from "../shared/env";
 import { fetchPublicText, PublicFetchError } from "../shared/fetch";
 import { pingIndexNow } from "../shared/indexnow";
-import { parseDiscoveryHtml } from "./discovery";
+import { parseDiscoveryHtml, parseFeedXml, parseOpml } from "./discovery";
 import { extractArticle, fetchArticlePage, toSnapshot, type ExtractedArticle, type FetchedPage } from "./extract";
 import { attemptGeneration, DEFAULT_AI_MODEL, neuronsFromUsage } from "./generate";
 import { PROMPT_VERSION, SCHEMA_VERSION, type GenerationMaterial } from "./prompt";
@@ -90,7 +94,17 @@ export async function runDiscovery(env: Bindings, reason: string): Promise<RunRe
       const published = Date.parse(post.publishedAt);
       return Number.isFinite(published) && published >= cutoff;
     })
-    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+    .map((post) => ({ post, pre: preScoreCandidate(post.title, post.url), ts: Date.parse(post.publishedAt) }))
+    .sort((a, b) => {
+      if (a.pre.forcedSkip !== b.pre.forcedSkip) return a.pre.forcedSkip ? 1 : -1;
+      const aEligible = a.pre.score >= SELECTION_MIN_SCORE;
+      const bEligible = b.pre.score >= SELECTION_MIN_SCORE;
+      if (aEligible !== bEligible) return aEligible ? -1 : 1;
+      return b.ts - a.ts;
+    })
+    .map((entry) => entry.post);
+
+  const opmlFeedsByHost = await loadOpmlFeeds(env);
 
   let inserted = 0;
   let skipped = 0;
@@ -119,6 +133,7 @@ export async function runDiscovery(env: Bindings, reason: string): Promise<RunRe
     }
 
     let source = await findSourceByHost(env.DB, host);
+    const opmlFeedUrl = opmlFeedsByHost.get(host) ?? null;
     if (!source) {
       const sourceId = `src_${slugify(host, 48)}`;
       await upsertSource(env.DB, {
@@ -126,15 +141,19 @@ export async function runDiscovery(env: Bindings, reason: string): Promise<RunRe
         name: post.sourceName.slice(0, 160),
         siteUrl: post.sourceSiteUrl,
         host,
+        feedUrl: opmlFeedUrl,
       });
       source = {
         id: sourceId,
         name: post.sourceName,
         siteUrl: post.sourceSiteUrl,
-        feedUrl: null,
+        feedUrl: opmlFeedUrl,
         host,
         status: "active",
       };
+    } else if (!source.feedUrl && opmlFeedUrl) {
+      await setSourceFeedUrl(env.DB, source.id, opmlFeedUrl);
+      source = { ...source, feedUrl: opmlFeedUrl };
     }
 
     if (source.status === "paused") {
@@ -193,11 +212,18 @@ export async function runExtractJob(env: Bindings, job: Job): Promise<RunResult>
   if (!job.articleId) return { ok: false, detail: "Extract job has no article." };
   const article = await getArticleRow(env.DB, job.articleId);
   if (!article) return { ok: false, detail: "Article no longer exists." };
-  if (article.status === "published" || article.status === "review") {
+
+  const payload = parsePayload(job.payloadJson);
+  const regenerate = payload.regenerate === true;
+  const bypassSelection = payload.bypassSelection === true;
+
+  if (!regenerate && (article.status === "published" || article.status === "review")) {
     return { ok: true, detail: "Article is already past extraction." };
   }
 
-  await setArticleStatus(env.DB, article.id, "extracting", null, job);
+  if (article.status !== "published") {
+    await setArticleStatus(env.DB, article.id, "extracting", null, job);
+  }
   try {
     let fetched: FetchedPage;
     let extracted: ExtractedArticle;
@@ -209,26 +235,19 @@ export async function runExtractJob(env: Bindings, job: Job): Promise<RunResult>
       );
       extracted = await extractArticle(fetched.html, fetched.finalUrl);
     } catch (error) {
-      // Some sites block our crawler but their discovery text is already stored.
-      // A 403 is permanent, so use that text as a lower-fidelity snapshot when it
-      // clears the same word floor; other statuses keep their existing handling.
+      // Some sites block our crawler; use stored discovery text or the publisher's
+      // RSS/Atom feed as a lower-fidelity snapshot when it clears the word floor.
       if (!(error instanceof PublicFetchError && error.status === 403)) throw error;
-      const text = [article.summary, article.dek].filter(Boolean).join("\n\n").trim().slice(0, 12_000);
-      const wordCount = text.split(/\s+/).filter(Boolean).length;
-      if (wordCount < MIN_SOURCE_WORDS) throw error;
+      const fallback = await build403Fallback(env, article);
+      if (!fallback) throw error;
       fetched = { html: "", finalUrl: article.canonicalUrl, status: 403 };
-      extracted = {
-        title: article.originalTitle,
-        author: article.author,
-        summary: article.summary,
-        canonicalUrl: article.canonicalUrl,
-        blocks: [{ id: "b1", kind: "paragraph", text, sourceUrl: article.canonicalUrl, headingPath: [] }],
-        wordCount,
-        links: [],
-      };
+      extracted = fallback;
       extractorVersion = FEED_EXTRACTOR_VERSION;
     }
     if (extracted.wordCount < MIN_SOURCE_WORDS) {
+      if (article.status === "published") {
+        return { ok: false, detail: `Skipped thin source (${extracted.wordCount} words).` };
+      }
       const reason = `Source page yielded ${extracted.wordCount} words, below the ${MIN_SOURCE_WORDS}-word floor.`;
       const skipped = await setArticleStatus(
         env.DB,
@@ -249,13 +268,19 @@ export async function runExtractJob(env: Bindings, job: Job): Promise<RunResult>
     }
 
     const blocksJson = JSON.stringify(parsed.data.blocks);
-    const sourceHash = await sha256Hex(`${fetched.finalUrl}\n${blocksJson}`);
-    let snapshotId = `snap_${sourceHash.slice(0, 24)}`;
-    const existing = await env.DB.prepare(
-      "SELECT id FROM article_snapshots WHERE article_id = ? AND source_hash = ?",
-    )
-      .bind(article.id, sourceHash)
-      .first<{ id: string }>();
+    const sourceHash = regenerate
+      ? await sha256Hex(`${fetched.finalUrl}\n${blocksJson}\n${crypto.randomUUID()}`)
+      : await sha256Hex(`${fetched.finalUrl}\n${blocksJson}`);
+    let snapshotId = regenerate
+      ? `snap_regen_${crypto.randomUUID().slice(0, 12)}`
+      : `snap_${sourceHash.slice(0, 24)}`;
+    const existing = regenerate
+      ? null
+      : await env.DB.prepare(
+          "SELECT id FROM article_snapshots WHERE article_id = ? AND source_hash = ?",
+        )
+          .bind(article.id, sourceHash)
+          .first<{ id: string }>();
     if (existing) snapshotId = existing.id;
     else {
       await saveSnapshot(env.DB, {
@@ -287,16 +312,22 @@ export async function runExtractJob(env: Bindings, job: Job): Promise<RunResult>
     const reason = duplicate
       ? `duplicate of ${duplicate.slug}`
       : formatSelectionReason(selection.reasons) || null;
-    const skipped = bool(env.SELECTION_ENFORCE) && (duplicate !== null || selection.decision === "skip");
-    const updated = await setArticleStatus(
-      env.DB,
-      article.id,
-      skipped ? "skipped" : "generating",
-      skipped ? reason : null,
-      job,
-      { score: selection.score, reason, duplicateOf: duplicate?.id ?? null },
-    );
-    if (!updated) return { ok: true, detail: "Discarded stale extraction result." };
+    const skipped =
+      !bypassSelection &&
+      !regenerate &&
+      bool(env.SELECTION_ENFORCE) &&
+      (duplicate !== null || selection.decision === "skip");
+    if (article.status !== "published") {
+      const updated = await setArticleStatus(
+        env.DB,
+        article.id,
+        skipped ? "skipped" : "generating",
+        skipped ? reason : null,
+        job,
+        { score: selection.score, reason, duplicateOf: duplicate?.id ?? null },
+      );
+      if (!updated) return { ok: true, detail: "Discarded stale extraction result." };
+    }
     if (skipped) {
       await requeueDuplicates(env.DB, article.id);
       return { ok: true, detail: `Skipped by selection gate: ${reason ?? "low score"}` };
@@ -311,6 +342,7 @@ export async function runExtractJob(env: Bindings, job: Job): Promise<RunResult>
         snapshotId,
         links: extracted.links,
         finalUrl: fetched.finalUrl,
+        ...(regenerate ? { regenerate: true } : {}),
       },
     }, job);
 
@@ -340,8 +372,10 @@ export async function runExtractJob(env: Bindings, job: Job): Promise<RunResult>
     }
     // The site refused or removed the page; retrying repeats the same answer.
     const permanent = error instanceof PublicFetchError && [401, 403, 404, 410].includes(error.status);
-    const failed = await setArticleStatus(env.DB, article.id, "failed", message.slice(0, 500), job);
-    if (failed && (permanent || job.attempts >= 3)) await requeueDuplicates(env.DB, article.id);
+    if (article.status !== "published") {
+      const failed = await setArticleStatus(env.DB, article.id, "failed", message.slice(0, 500), job);
+      if (failed && (permanent || job.attempts >= 3)) await requeueDuplicates(env.DB, article.id);
+    }
     if (permanent) {
       await failJob(env.DB, job, message, { terminal: true });
       return { ok: false, detail: message };
@@ -357,9 +391,10 @@ export async function runGenerateJob(env: Bindings, job: Job): Promise<RunResult
 
   const article = await getArticleRow(env.DB, job.articleId);
   if (!article) return { ok: false, detail: "Article no longer exists." };
-  if (article.status === "published") return { ok: true, detail: "Article is already published." };
-
   const payload = parsePayload(job.payloadJson);
+  const regenerate = payload.regenerate === true;
+  if (!regenerate && article.status === "published") return { ok: true, detail: "Article is already published." };
+
   const snapshotId = typeof payload.snapshotId === "string" ? payload.snapshotId : null;
   if (!snapshotId) return { ok: false, detail: "Generate job has no snapshot id." };
 
@@ -463,7 +498,7 @@ export async function runGenerateJob(env: Bindings, job: Job): Promise<RunResult
       await failJob(env.DB, job, message);
       return { ok: true, detail: `Generation output malformed; retrying: ${message}`, deferred: true };
     }
-    if (await setArticleStatus(env.DB, article.id, "failed", message, job)) {
+    if (article.status !== "published" && await setArticleStatus(env.DB, article.id, "failed", message, job)) {
       await requeueDuplicates(env.DB, article.id);
     }
     // A schema or editorial rejection is deterministic; retrying the job only
@@ -680,4 +715,101 @@ function nextUtcMidnight(): string {
   return new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 2, 0),
   ).toISOString();
+}
+
+async function loadOpmlFeeds(env: Bindings): Promise<Map<string, string>> {
+  if (!env.OPML_URL) return new Map();
+  try {
+    const { text } = await fetchPublicText(env.OPML_URL, {
+      maxBytes: 500_000,
+      timeoutMs: 15_000,
+      headers: {
+        "User-Agent": `UnderstoryBot/0.1 (+${env.SITE_URL}/about)`,
+        Accept: "application/xml, text/xml",
+      },
+    });
+    return new Map(parseOpml(text).map((outline) => [outline.host, outline.feedUrl]));
+  } catch {
+    return new Map();
+  }
+}
+
+async function build403Fallback(
+  env: Bindings,
+  article: NonNullable<Awaited<ReturnType<typeof getArticleRow>>>,
+): Promise<ExtractedArticle | null> {
+  const storedText = [article.summary, article.dek].filter(Boolean).join("\n\n").trim().slice(0, 12_000);
+  const storedWords = storedText.split(/\s+/).filter(Boolean).length;
+  if (storedWords >= MIN_SOURCE_WORDS) {
+    return {
+      title: article.originalTitle,
+      author: article.author,
+      summary: article.summary,
+      canonicalUrl: article.canonicalUrl,
+      blocks: [{ id: "b1", kind: "paragraph", text: storedText, sourceUrl: article.canonicalUrl, headingPath: [] }],
+      wordCount: storedWords,
+      links: [],
+    };
+  }
+
+  const source = await getSourceById(env.DB, article.sourceId);
+  if (!source?.feedUrl) return null;
+
+  try {
+    const { text: xml } = await fetchPublicText(source.feedUrl, {
+      maxBytes: 1_500_000,
+      timeoutMs: 15_000,
+      headers: {
+        "User-Agent": `UnderstoryBot/0.1 (+${env.SITE_URL}/about)`,
+        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml",
+      },
+    });
+    const entries = parseFeedXml(xml, source.feedUrl);
+    const targetPath = normalizedPath(article.canonicalUrl);
+    const entry = entries.find(
+      (item) =>
+        item.url === article.canonicalUrl ||
+        (hostOf(item.url) === hostOf(article.canonicalUrl) && normalizedPath(item.url) === targetPath),
+    );
+    if (!entry?.content) return null;
+
+    const paragraphs = entry.content.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const blocks: SourceBlock[] = [];
+    let chars = 0;
+    for (const para of paragraphs) {
+      if (chars >= 12_000) break;
+      const sliced = para.slice(0, 12_000 - chars);
+      blocks.push({
+        id: `b${blocks.length + 1}`,
+        kind: "paragraph",
+        text: sliced,
+        sourceUrl: article.canonicalUrl,
+        headingPath: [],
+      });
+      chars += sliced.length;
+    }
+    const wordCount = blocks.map((b) => b.text).join(" ").split(/\s+/).filter(Boolean).length;
+    if (wordCount < MIN_SOURCE_WORDS) return null;
+
+    return {
+      title: article.originalTitle,
+      author: article.author,
+      summary: article.summary,
+      canonicalUrl: article.canonicalUrl,
+      blocks,
+      wordCount,
+      links: [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function normalizedPath(raw: string): string {
+  try {
+    const pathname = new URL(raw).pathname;
+    return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  } catch {
+    return raw;
+  }
 }

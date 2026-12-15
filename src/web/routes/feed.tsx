@@ -3,16 +3,27 @@ import type { AppEnv } from "../../shared/env";
 import type { ArticleWithSource } from "../../domain/article";
 import { TOPIC_IDS } from "../../content/topics";
 import { encodeCursor, decodeCursor } from "../../domain/pagination";
-import { getFeedLead, listFeedPage, listPendingArticles } from "../../infrastructure/db";
+import { getFeedLead, getSourceById, listFeedPage, listPendingArticles } from "../../infrastructure/db";
 import { cachedTopics } from "../lib/cache";
 import { Layout } from "../components/layout";
 import { FeedItem } from "../components/feed-item";
 import { LeadStory } from "../components/lead";
 import { parseExplanation } from "../lib/content";
 import { formatDate } from "../lib/format";
-import { IconArrowRight, IconRss } from "../components/icons";
-import { topicFeedPath } from "./meta";
+import { IconArrowRight, IconArrowUpRight, IconRss } from "../components/icons";
+import { sourceFeedPath, topicFeedPath } from "./meta";
 import { renderNotFound } from "./not-found";
+
+const SOURCE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
+
+function feedHref(topicId: string | null, sourceId: string | null, cursor?: string | null): string {
+  const params = new URLSearchParams();
+  if (topicId) params.set("topic", topicId);
+  if (sourceId) params.set("source", sourceId);
+  if (cursor) params.set("cursor", cursor);
+  const query = params.toString();
+  return query ? `/?${query}` : "/";
+}
 
 export async function renderFeed(c: Context<AppEnv>) {
   const db = c.env.DB;
@@ -22,17 +33,21 @@ export async function renderFeed(c: Context<AppEnv>) {
   // would otherwise run the feed, pending, and lead scans on every request.
   // Topics are seeded from the same TOPIC_SEEDS list (scripts/seed.ts).
   if (topicId && !TOPIC_IDS.includes(topicId)) return renderNotFound(c);
+  const sourceId = c.req.query("source")?.trim() || null;
+  if (sourceId && !SOURCE_ID_PATTERN.test(sourceId)) return renderNotFound(c);
   const cursor = decodeCursor(c.req.query("cursor"));
 
-  const [topics, page, pending] = await Promise.all([
+  const [topics, source, page, pending] = await Promise.all([
     cachedTopics(c),
-    listFeedPage(db, { topic: topicId, cursor, limit: 20 }),
+    sourceId ? getSourceById(db, sourceId) : Promise.resolve(null),
+    listFeedPage(db, { topic: topicId, source: sourceId, cursor, limit: 20 }),
     listPendingArticles(db, 3),
   ]);
 
   const topic = topicId ? topics.find((item) => item.id === topicId) ?? null : null;
   if (topicId && !topic) return renderNotFound(c);
-  const isFirstPage = !cursor && !topicId;
+  if (sourceId && !source) return renderNotFound(c);
+  const isFirstPage = !cursor && !topicId && !sourceId;
   const lead = isFirstPage ? await getFeedLead(db) : null;
   const leadExplanation = lead ? parseExplanation(lead.revisionContent) : null;
   const showLead = Boolean(lead && leadExplanation);
@@ -46,15 +61,23 @@ export async function renderFeed(c: Context<AppEnv>) {
   const nextCursor = page.hasMore && lastItem
     ? encodeCursor({ publishedAt: lastItem.publishedAt, id: lastItem.id })
     : null;
-  const nextHref = nextCursor
-    ? `/${topicId ? `?topic=${encodeURIComponent(topicId)}&cursor=${encodeURIComponent(nextCursor)}` : `?cursor=${encodeURIComponent(nextCursor)}`}`
-    : null;
+  const nextHref = nextCursor ? feedHref(topicId, sourceId, nextCursor) : null;
 
-  const title = topic ? `${topic.label} explainers` : "Understory";
-  const description = topic
-      ? topic.description ?? `Explainers about ${topic.label.toLowerCase()}.`
-    : "Engineering blogs, explained. The latest posts turned into explainers with context, diagrams, and sources.";
-  const path = topic ? `/?topic=${encodeURIComponent(topic.id)}` : "/";
+  const scopeTitle = [source?.name, topic?.label].filter(Boolean).join(" · ");
+  const title = scopeTitle ? `${scopeTitle} explainers` : "Understory";
+  const description = source && topic
+    ? `${topic.label} explainers from ${source.name}.`
+    : source
+      ? `Understory explainers drawn from ${source.name}.`
+      : topic
+        ? topic.description ?? `Explainers about ${topic.label.toLowerCase()}.`
+        : "Engineering blogs, explained. The latest posts turned into explainers with context, diagrams, and sources.";
+  const path = feedHref(topic?.id ?? null, source?.id ?? null);
+  const scopedFeed = source
+    ? [{ title: `Understory: ${source.name}${topic ? ` — ${topic.label}` : ""}`, href: sourceFeedPath(source.id, topic?.id ?? null) }]
+    : topic
+      ? [{ title: `Understory: ${topic.label}`, href: topicFeedPath(topic.id) }]
+      : undefined;
 
   return c.render(
     <Layout
@@ -63,10 +86,10 @@ export async function renderFeed(c: Context<AppEnv>) {
       path={path}
       site={site}
       siteUrl={c.env.SITE_URL}
-      active={topicId ? null : "index"}
-      feeds={topic ? [{ title: `Understory: ${topic.label}`, href: topicFeedPath(topic.id) }] : undefined}
+      active={topicId || sourceId ? null : "index"}
+      feeds={scopedFeed}
       jsonLd={
-        topic
+        topic || source
           ? {
               "@context": "https://schema.org",
               "@type": "CollectionPage",
@@ -116,7 +139,7 @@ export async function renderFeed(c: Context<AppEnv>) {
 
         <nav class="topic-strip" aria-label="Filter by topic">
           <a
-            href="/"
+            href={feedHref(null, sourceId)}
             class={topicId ? "topic-strip__item" : "topic-strip__item topic-strip__item--active"}
             aria-current={topicId ? undefined : "page"}
           >
@@ -126,7 +149,7 @@ export async function renderFeed(c: Context<AppEnv>) {
             .filter((item) => item.count > 0)
             .map((item) => (
               <a
-                href={`/?topic=${encodeURIComponent(item.id)}`}
+                href={feedHref(item.id, sourceId)}
                 class={
                   topicId === item.id
                     ? "topic-strip__item topic-strip__item--active"
@@ -139,18 +162,46 @@ export async function renderFeed(c: Context<AppEnv>) {
             ))}
         </nav>
 
+        {source ? (
+          <div class="source-filter-bar" role="region" aria-label="Publisher filter">
+            <div>
+              <span class="field-label">Publisher</span>{" "}
+              <strong>{source.name}</strong>{" "}
+              <a class="text-link" href={source.siteUrl} target="_blank" rel="noopener">
+                Visit blog <IconArrowUpRight size={11} />
+              </a>
+            </div>
+            <div class="source-filter-bar__actions">
+              <a class="text-link" href={sourceFeedPath(source.id, topic?.id ?? null)}>
+                <IconRss size={13} /> Follow {source.name} by RSS
+              </a>
+              <a class="text-link" href={feedHref(topicId, null)}>
+                All publishers
+              </a>
+            </div>
+          </div>
+        ) : null}
+
         {showLead && lead && leadExplanation ? (
           <LeadStory article={lead} explanation={leadExplanation} />
         ) : null}
 
         <section class="feed-section" aria-labelledby="latest-title">
           <div class="section-head">
-            <h2 id="latest-title">{topic ? `${topic.label} explainers` : "Latest explainers"}</h2>
+            <h2 id="latest-title">
+              {source && topic
+                ? `${source.name}: ${topic.label}`
+                : source
+                  ? `${source.name} explainers`
+                  : topic
+                    ? `${topic.label} explainers`
+                    : "Latest explainers"}
+            </h2>
             <span class="section-head__meta">
               {topic?.description ?? "Newest first"}
             </span>
           </div>
-          {topic ? (
+          {topic && !source ? (
             <p class="topic-feed-link">
               <a class="text-link" href={topicFeedPath(topic.id)}>
                 <IconRss size={13} /> Follow {topic.label} by RSS
