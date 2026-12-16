@@ -134,4 +134,52 @@ describe("public routes", () => {
     db.getSourceById.mockResolvedValueOnce(null);
     expect((await fetchPage("/feed.xml?source=src_missing")).status).toBe(404);
   });
+
+  it("skips feed and pending scans when ?source= is unknown", async () => {
+    db.getSourceById.mockResolvedValueOnce(null);
+    const response = await fetchPage("/?source=src_missing");
+    expect(response.status).toBe(404);
+    expect(db.listFeedPage).not.toHaveBeenCalled();
+    expect(db.listPendingArticles).not.toHaveBeenCalled();
+    expect(db.getFeedLead).not.toHaveBeenCalled();
+  });
+
+  it("skips listPendingArticles on filtered feeds", async () => {
+    db.listTopics.mockResolvedValue([
+      { id: TOPIC_IDS[0]!, label: "Known", description: null, count: 1, sortOrder: 0 },
+    ]);
+    db.getSourceById.mockResolvedValue({
+      id: "src_cf",
+      name: "Cloudflare",
+      siteUrl: "https://blog.cloudflare.com",
+      feedUrl: null,
+      host: "blog.cloudflare.com",
+      status: "active",
+    });
+
+    expect((await fetchPage("/?source=src_cf")).status).toBe(200);
+    expect((await fetchPage(`/?topic=${TOPIC_IDS[0]}`)).status).toBe(200);
+    expect(db.listPendingArticles).not.toHaveBeenCalled();
+  });
+
+  it("marks source+topic cross-filters noindex and adds rel=nofollow to cross-filter links", async () => {
+    db.listTopics.mockResolvedValue([
+      { id: TOPIC_IDS[0]!, label: "Known", description: null, count: 2, sortOrder: 0 },
+    ]);
+    db.getSourceById.mockResolvedValue({
+      id: "src_cf",
+      name: "Cloudflare",
+      siteUrl: "https://blog.cloudflare.com",
+      feedUrl: null,
+      host: "blog.cloudflare.com",
+      status: "active",
+    });
+
+    const response = await fetchPage(`/?source=src_cf&topic=${TOPIC_IDS[0]}`);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<meta name="robots" content="noindex, nofollow"');
+    expect(html).toContain(`href="/?topic=${TOPIC_IDS[0]}&amp;source=src_cf"`);
+    expect(html).toContain('rel="nofollow"');
+  });
 });

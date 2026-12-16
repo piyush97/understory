@@ -2,13 +2,12 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../shared/env";
 import { TOPIC_IDS } from "../../content/topics";
 import {
-  listSources,
   SEARCH_MAX_PAGE,
   SEARCH_PAGE_SIZE,
   searchArticlePage,
   type SearchSort,
 } from "../../infrastructure/db";
-import { cachedTopics } from "../lib/cache";
+import { cachedSources, cachedTopics } from "../lib/cache";
 import { Layout } from "../components/layout";
 import { FeedItem } from "../components/feed-item";
 import { IconArrowRight } from "../components/icons";
@@ -43,7 +42,7 @@ export async function renderSearch(c: Context<AppEnv>) {
 
   const [topics, sources, searchResult] = await Promise.all([
     cachedTopics(c),
-    listSources(c.env.DB),
+    cachedSources(c),
     query
       ? searchArticlePage(c.env.DB, query, { page, sort, topic: topicId, source: sourceId })
       : Promise.resolve({ items: [], total: 0, hasMore: false }),

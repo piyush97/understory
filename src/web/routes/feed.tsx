@@ -36,18 +36,19 @@ export async function renderFeed(c: Context<AppEnv>) {
   const sourceId = c.req.query("source")?.trim() || null;
   if (sourceId && !SOURCE_ID_PATTERN.test(sourceId)) return renderNotFound(c);
   const cursor = decodeCursor(c.req.query("cursor"));
+  const isFirstPage = !cursor && !topicId && !sourceId;
 
-  const [topics, source, page, pending] = await Promise.all([
+  const source = sourceId ? await getSourceById(db, sourceId) : null;
+  if (sourceId && !source) return renderNotFound(c);
+
+  const [topics, page, pending] = await Promise.all([
     cachedTopics(c),
-    sourceId ? getSourceById(db, sourceId) : Promise.resolve(null),
     listFeedPage(db, { topic: topicId, source: sourceId, cursor, limit: 20 }),
-    listPendingArticles(db, 3),
+    isFirstPage ? listPendingArticles(db, 3) : Promise.resolve([]),
   ]);
 
   const topic = topicId ? topics.find((item) => item.id === topicId) ?? null : null;
   if (topicId && !topic) return renderNotFound(c);
-  if (sourceId && !source) return renderNotFound(c);
-  const isFirstPage = !cursor && !topicId && !sourceId;
   const lead = isFirstPage ? await getFeedLead(db) : null;
   const leadExplanation = lead ? parseExplanation(lead.revisionContent) : null;
   const showLead = Boolean(lead && leadExplanation);
@@ -87,6 +88,7 @@ export async function renderFeed(c: Context<AppEnv>) {
       site={site}
       siteUrl={c.env.SITE_URL}
       active={topicId || sourceId ? null : "index"}
+      noindex={Boolean(cursor || (sourceId && topicId))}
       feeds={scopedFeed}
       jsonLd={
         topic || source
@@ -156,6 +158,7 @@ export async function renderFeed(c: Context<AppEnv>) {
                     : "topic-strip__item"
                 }
                 aria-current={topicId === item.id ? "page" : undefined}
+                rel={sourceId ? "nofollow" : undefined}
               >
                 {item.label} <span class="topic-strip__count">{item.count}</span>
               </a>
@@ -172,7 +175,11 @@ export async function renderFeed(c: Context<AppEnv>) {
               </a>
             </div>
             <div class="source-filter-bar__actions">
-              <a class="text-link" href={sourceFeedPath(source.id, topic?.id ?? null)}>
+              <a
+                class="text-link"
+                href={sourceFeedPath(source.id, topic?.id ?? null)}
+                rel={topicId ? "nofollow" : undefined}
+              >
                 <IconRss size={13} /> Follow {source.name} by RSS
               </a>
               <a class="text-link" href={feedHref(topicId, null)}>

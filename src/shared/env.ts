@@ -2,6 +2,7 @@ import type { SiteState } from "../infrastructure/db";
 
 export type Bindings = {
   DB: D1Database;
+  CACHE_KV?: KVNamespace;
   ASSETS: Fetcher;
   PIPELINE_QUEUE: Queue<QueueMessage>;
   AI?: Ai;

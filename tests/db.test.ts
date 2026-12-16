@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pruneBurstWindows } from "../src/infrastructure/api";
 import {
   approveRevision, claimJob, completeJob, createJob, deferJob, enqueueArticleRegenerate,
   failExhaustedAttempts, failJob, getAdjacentArticles, getFeedLead, getPipelineStatus, getSiteState,
   insertArticle, listAllPublished, listFeedPage, listPublishedIndex, listRecentPublishedContent,
   insertRevision, listRecentSkippedArticles, listRecentSourceArticles, listReadyJobs,
-  reconcileStaleBudgetReservations, rejectRevision, renewJobLease, requeueDuplicates,
-  rescueSkippedArticle, retryAdminJob, saveSnapshot, setArticleStatus, setSourceStatus,
+  listRelatedArticles, listTopics, reconcileStaleBudgetReservations, rejectRevision, renewJobLease,
+  requeueDuplicates, rescueSkippedArticle, retryAdminJob, saveSnapshot, searchArticlePage,
+  setArticleStatus, setSourceStatus,
 } from "../src/infrastructure/db";
 import { articleInput, seed, seedPublished, seedRevision, sqliteDb } from "./helpers/sqlite";
 
@@ -1106,5 +1108,95 @@ describe("admin operational DB helpers", () => {
 
     expect(await setSourceStatus(db.db, "source", "paused")).toBe(true);
     expect(db.sqlite.prepare("SELECT status FROM sources WHERE id = 'source'").get()?.status).toBe("paused");
+  });
+});
+
+describe("read optimization query plans and behavior", () => {
+  it("uses dedicated composite indexes for source, topic, related, topics, search count, and burst pruning", async () => {
+    const db = setup();
+    const seen = capturePrepare(db);
+
+    await listFeedPage(db.db, { source: "source", limit: 5 });
+    await listFeedPage(db.db, { topic: "databases", limit: 5 });
+    await listFeedPage(db.db, { source: "source", topic: "databases", limit: 5 });
+    await listRelatedArticles(db.db, "article", "databases", 3);
+    await listTopics(db.db);
+    await searchArticlePage(db.db, "consensus");
+    await pruneBurstWindows(db.db, "2026-11-01T00:00:00.000Z");
+
+    const findSql = (predicate: (sql: string) => boolean) => {
+      const match = seen.find(predicate);
+      expect(match).toBeDefined();
+      return queryPlan(db, match!);
+    };
+
+    expect(findSql((sql) => sql.includes("a.source_id = ?") && !sql.includes("a.topic_id = ?") && sql.includes("LIMIT ?")))
+      .toContain("articles_source_published_idx");
+    expect(findSql((sql) => sql.includes("a.topic_id = ?") && !sql.includes("a.source_id = ?") && sql.includes("LIMIT ?")))
+      .toContain("articles_topic_published_idx");
+    expect(findSql((sql) => sql.includes("a.topic_id = ?") && sql.includes("a.source_id = ?") && sql.includes("LIMIT ?")))
+      .toContain("articles_source_topic_published_idx");
+    expect(findSql((sql) => sql.includes("a.topic_id = ? AND a.id != ?")))
+      .toContain("articles_topic_published_idx");
+    expect(findSql((sql) => sql.includes("GROUP BY topic_id")))
+      .toContain("COVERING INDEX articles_topic_published_idx");
+
+    const searchCountPlan = findSql((sql) => sql.includes("COUNT(DISTINCT s.article_id)"));
+    expect(searchCountPlan).toContain("SCAN s VIRTUAL TABLE INDEX");
+    expect(searchCountPlan).not.toContain("articles_published_idx");
+
+    expect(findSql((sql) => sql.includes("DELETE FROM api_burst")))
+      .toContain("api_burst_window_idx");
+  });
+
+  it("filters feeds by source, topic, source+topic with cursor, finds related articles, and counts topics", async () => {
+    const db = setup();
+    db.sqlite.exec(`
+      INSERT INTO topics (id, label, description, sort_order) VALUES
+        ('databases', 'Databases', 'Storage', 10),
+        ('networking', 'Networking', 'Packets', 20),
+        ('empty', 'Empty Topic', NULL, 30);
+    `);
+
+    const add = (id: string, sourceId: string, topicId: string, publishedAt: string) => {
+      seedPublished(db, { id, sourceId, publishedAt });
+      db.sqlite.prepare("UPDATE articles SET topic_id = ? WHERE id = ?").run(topicId, id);
+      db.sqlite.prepare("INSERT INTO article_topics (article_id, topic_id) VALUES (?, ?)").run(id, topicId);
+    };
+
+    add("a1", "src_a", "databases", "2026-11-01T00:00:00.000Z");
+    add("a2", "src_a", "databases", "2026-11-02T00:00:00.000Z");
+    add("a3", "src_a", "networking", "2026-11-03T00:00:00.000Z");
+    add("b1", "src_b", "databases", "2026-11-04T00:00:00.000Z");
+    db.sqlite.exec(`
+      INSERT INTO articles (id, source_id, canonical_url, original_title, published_at, discovered_at, slug, status, topic_id)
+      VALUES ('draft-db', 'src_a', 'https://example.com/draft-db', 'Draft', '2026-11-05T00:00:00.000Z', '2026-11-05T00:00:00.000Z', 'draft-db', 'review', 'databases');
+    `);
+
+    expect((await listFeedPage(db.db, { source: "src_a" })).items.map((a) => a.id)).toEqual(["a3", "a2", "a1"]);
+    expect((await listFeedPage(db.db, { topic: "databases" })).items.map((a) => a.id)).toEqual(["b1", "a2", "a1"]);
+
+    const scopedFirst = await listFeedPage(db.db, { source: "src_a", topic: "databases", limit: 1 });
+    expect(scopedFirst.items.map((a) => a.id)).toEqual(["a2"]);
+    expect(scopedFirst.hasMore).toBe(true);
+    const scopedSecond = await listFeedPage(db.db, {
+      source: "src_a",
+      topic: "databases",
+      cursor: { publishedAt: scopedFirst.items[0]!.publishedAt, id: scopedFirst.items[0]!.id },
+      limit: 1,
+    });
+    expect(scopedSecond.items.map((a) => a.id)).toEqual(["a1"]);
+    expect(scopedSecond.hasMore).toBe(false);
+
+    // Related: 2 other database articles + 1 newest non-database fallback = 3.
+    const related = await listRelatedArticles(db.db, "b1", "databases", 3);
+    expect(related.map((a) => a.id)).toEqual(["a2", "a1", "a3"]);
+
+    const topics = await listTopics(db.db);
+    expect(topics.map((t) => [t.id, t.count])).toEqual([
+      ["databases", 3],
+      ["networking", 1],
+      ["empty", 0],
+    ]);
   });
 });

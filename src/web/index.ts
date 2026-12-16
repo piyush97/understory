@@ -128,20 +128,23 @@ app.use("/api/*", async (c, next) => {
 
 app.options("/api/*", (c) => c.body(null, 204));
 
-app.get("/", (c) => cachePage(c, 120, () => renderFeed(c)));
+app.get("/", (c) => {
+  const filtered = Boolean(c.req.query("topic") || c.req.query("source") || c.req.query("cursor"));
+  return cachePage(c, filtered ? 3600 : 600, () => renderFeed(c), filtered ? {} : { globalTtlSeconds: 900 });
+});
 app.get("/articles/:slug", (c) =>
   cachePage(c, ARTICLE_CACHE_SECONDS, () => renderArticle(c), {
     articleSlug: c.req.param("slug"),
   }),
 );
-app.get("/topics", (c) => cachePage(c, 900, () => renderTopics(c)));
-app.get("/sources", (c) => cachePage(c, 900, () => renderSources(c)));
-app.get("/about", (c) => cachePage(c, 900, () => renderAbout(c)));
-app.get("/bookmarks", (c) => cachePage(c, 900, () => renderBookmarks(c)));
-app.get("/search", (c) => cachePage(c, 60, () => renderSearch(c)));
+app.get("/topics", (c) => cachePage(c, 3600, () => renderTopics(c), { globalTtlSeconds: 21_600 }));
+app.get("/sources", (c) => cachePage(c, 3600, () => renderSources(c), { globalTtlSeconds: 3_600 }));
+app.get("/about", (c) => cachePage(c, 3600, () => renderAbout(c)));
+app.get("/bookmarks", (c) => cachePage(c, 3600, () => renderBookmarks(c)));
+app.get("/search", (c) => cachePage(c, 600, () => renderSearch(c)));
 
-app.get("/api/articles", (c) => cachePage(c, 60, () => renderApiArticles(c), { site: false }));
-app.get("/api/articles/:slug", (c) => cachePage(c, 300, () => renderApiArticle(c), { site: false }));
+app.get("/api/articles", (c) => cachePage(c, 300, () => renderApiArticles(c), { site: false }));
+app.get("/api/articles/:slug", (c) => cachePage(c, 900, () => renderApiArticle(c), { site: false }));
 
 app.get("/api/v1/articles", (c) => renderApiV1Articles(c));
 app.get("/api/v1/articles/:id", (c) => renderApiV1Article(c));
@@ -150,10 +153,10 @@ app.get("/api/v1/changes", (c) => renderApiV1Changes(c));
 app.get("/api/v1/usage", (c) => renderApiV1Usage(c));
 
 app.get("/robots.txt", (c) => cachePage(c, 3600, () => renderRobots(c), { site: false }));
-app.get("/sitemap.xml", (c) => cachePage(c, 900, () => renderSitemap(c), { site: false }));
-app.get("/feed.xml", (c) => cachePage(c, 900, () => renderFeedXml(c), { site: false }));
-app.get("/llms.txt", (c) => cachePage(c, 900, () => renderLlmsTxt(c), { site: false }));
-app.get("/llms-full.txt", (c) => cachePage(c, 900, () => renderLlmsFullTxt(c), { site: false }));
+app.get("/sitemap.xml", (c) => cachePage(c, 3600, () => renderSitemap(c), { site: false, globalTtlSeconds: 21_600 }));
+app.get("/feed.xml", (c) => cachePage(c, 3600, () => renderFeedXml(c), { site: false, globalTtlSeconds: 21_600 }));
+app.get("/llms.txt", (c) => cachePage(c, 3600, () => renderLlmsTxt(c), { site: false, globalTtlSeconds: 21_600 }));
+app.get("/llms-full.txt", (c) => cachePage(c, 3600, () => renderLlmsFullTxt(c), { site: false, globalTtlSeconds: 21_600 }));
 app.get("/:key{[A-Za-z0-9-]{8,128}\\.txt}", (c) => {
   const file = c.req.param("key");
   const key = c.env.INDEXNOW_KEY;

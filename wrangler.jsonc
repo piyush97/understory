@@ -17,6 +17,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE_KV",
+      "id": "af4c8094f7944fff9ab31c3ef65fd54c"
+    }
+  ],
   "queues": {
     "producers": [
       {
