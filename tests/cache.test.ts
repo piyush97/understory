@@ -4,14 +4,19 @@ const db = vi.hoisted(() => ({
   getSiteState: vi.fn(),
   getPublicationVersion: vi.fn(),
   getPublishedRevisionIdBySlug: vi.fn(),
+  listSources: vi.fn(),
   listTopics: vi.fn(),
 }));
 vi.mock("../src/infrastructure/db", () => db);
 
-function ctx(url: string, waits: Promise<unknown>[] = []): any {
+function ctx(
+  url: string,
+  waits: Promise<unknown>[] = [],
+  envExtras: Record<string, unknown> = {},
+): any {
   const store = new Map<string, unknown>();
   return {
-    env: { ENVIRONMENT: "production", DB: {} },
+    env: { ENVIRONMENT: "production", DB: {}, ...envExtras },
     req: { url },
     get: (key: string) => store.get(key),
     set: (key: string, value: unknown) => void store.set(key, value),
@@ -53,6 +58,30 @@ function stubSiteStateCache(options: { hit?: unknown; fail?: boolean } = {}) {
   return puts;
 }
 
+function stubKv(options: { initial?: Record<string, unknown>; failGet?: boolean; failPut?: boolean } = {}) {
+  const store = new Map<string, string>();
+  for (const [k, v] of Object.entries(options.initial ?? {})) {
+    store.set(k, typeof v === "string" ? v : JSON.stringify(v));
+  }
+  const gets: string[] = [];
+  const puts: Array<{ key: string; value: string; expirationTtl?: number }> = [];
+  const kv = {
+    get: vi.fn(async (key: string, type?: string) => {
+      gets.push(key);
+      if (options.failGet) throw new Error("kv read failed");
+      const raw = store.get(key);
+      if (raw === undefined) return null;
+      return type === "json" ? JSON.parse(raw) : raw;
+    }),
+    put: vi.fn(async (key: string, value: string, putOpts?: { expirationTtl?: number }) => {
+      if (options.failPut) throw new Error("kv write failed");
+      puts.push({ key, value, expirationTtl: putOpts?.expirationTtl });
+      store.set(key, value);
+    }),
+  };
+  return { kv, gets, puts, store };
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -69,6 +98,10 @@ async function loadCachedSiteState() {
 
 async function loadCachedTopics() {
   return (await import("../src/web/lib/cache")).cachedTopics;
+}
+
+async function loadCachedSources() {
+  return (await import("../src/web/lib/cache")).cachedSources;
 }
 
 describe("cachedSiteState", () => {
@@ -150,6 +183,122 @@ describe("cachedTopics", () => {
     const result = await cachedTopics(ctx("https://x.test/topics"));
     expect(result).toEqual(topics);
     expect(db.listTopics).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cachedSources", () => {
+  const sources = [
+    { id: "src_cf", name: "Cloudflare", siteUrl: "https://blog.cloudflare.com", feedUrl: null, host: "blog.cloudflare.com", status: "active", articleCount: 5, explainedCount: 4 },
+  ];
+
+  it("returns cached sources without querying D1 on an L1 hit", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    const cachedSources = await loadCachedSources();
+    stubSiteStateCache({ hit: sources });
+    const result = await cachedSources(ctx("https://x.test/sources"));
+    expect(result).toEqual(sources);
+    expect(db.listSources).not.toHaveBeenCalled();
+  });
+
+  it("stores fresh sources under the publication version on an L1 miss", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    db.listSources.mockResolvedValue(sources);
+    const cachedSources = await loadCachedSources();
+    const puts = stubSiteStateCache();
+    const waits: Promise<unknown>[] = [];
+    const result = await cachedSources(ctx("https://x.test/sources", waits));
+    await Promise.all(waits);
+    expect(result).toEqual(sources);
+    expect(db.listSources).toHaveBeenCalledTimes(1);
+    expect(puts).toHaveLength(1);
+    expect(new URL(puts[0]!.url).searchParams.get("v")).toBe("7");
+    expect(JSON.parse(puts[0]!.body)).toEqual(sources);
+    expect(puts[0]!.cacheControl).toBe("max-age=3600");
+  });
+
+  it("falls back to D1 when the Cache API fails", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    db.listSources.mockResolvedValue(sources);
+    const cachedSources = await loadCachedSources();
+    stubSiteStateCache({ fail: true });
+    const result = await cachedSources(ctx("https://x.test/sources"));
+    expect(result).toEqual(sources);
+    expect(db.listSources).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("CACHE_KV L2 for cached JSON helpers", () => {
+  const freshState = { published: 3, sources: 1, topics: 2, inReview: 0, publicationVersion: "7" };
+  const topics = [{ id: "db", label: "Databases", description: null, sortOrder: 0, count: 3 }];
+  const sources = [{ id: "src_cf", name: "Cloudflare", siteUrl: "https://blog.cloudflare.com", feedUrl: null, host: "blog.cloudflare.com", status: "active", articleCount: 5, explainedCount: 4 }];
+
+  it("serves site state, topics, and sources from KV on L1 miss and backfills L1 without hitting D1", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    const l1Puts = stubSiteStateCache();
+    const { kv, gets } = stubKv({
+      initial: {
+        "v:7:site-state": freshState,
+        "v:7:topics": topics,
+        "v:7:sources": sources,
+      },
+    });
+    const waits: Promise<unknown>[] = [];
+
+    const cachedSiteState = await loadCachedSiteState();
+    const cachedTopics = await loadCachedTopics();
+    const cachedSources = await loadCachedSources();
+
+    expect(await cachedSiteState(ctx("https://x.test/", waits, { CACHE_KV: kv }))).toEqual(freshState);
+    expect(await cachedTopics(ctx("https://x.test/topics", waits, { CACHE_KV: kv }))).toEqual(topics);
+    expect(await cachedSources(ctx("https://x.test/sources", waits, { CACHE_KV: kv }))).toEqual(sources);
+    await Promise.all(waits);
+
+    expect(gets).toEqual(["v:7:site-state", "v:7:topics", "v:7:sources"]);
+    expect(db.getSiteState).not.toHaveBeenCalled();
+    expect(db.listTopics).not.toHaveBeenCalled();
+    expect(db.listSources).not.toHaveBeenCalled();
+    expect(l1Puts).toHaveLength(3);
+  });
+
+  it("writes L1 and KV with expected keys and TTLs on L1+KV miss", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    db.getSiteState.mockResolvedValue(freshState);
+    db.listTopics.mockResolvedValue(topics);
+    db.listSources.mockResolvedValue(sources);
+    const l1Puts = stubSiteStateCache();
+    const { kv, puts } = stubKv();
+    const waits: Promise<unknown>[] = [];
+
+    const cachedSiteState = await loadCachedSiteState();
+    const cachedTopics = await loadCachedTopics();
+    const cachedSources = await loadCachedSources();
+
+    expect(await cachedSiteState(ctx("https://x.test/", waits, { CACHE_KV: kv }))).toEqual(freshState);
+    expect(await cachedTopics(ctx("https://x.test/topics", waits, { CACHE_KV: kv }))).toEqual(topics);
+    expect(await cachedSources(ctx("https://x.test/sources", waits, { CACHE_KV: kv }))).toEqual(sources);
+    await Promise.all(waits);
+
+    expect(l1Puts).toHaveLength(3);
+    expect(puts).toEqual([
+      { key: "v:7:site-state", value: JSON.stringify(freshState), expirationTtl: 21_600 },
+      { key: "v:7:topics", value: JSON.stringify(topics), expirationTtl: 21_600 },
+      { key: "v:7:sources", value: JSON.stringify(sources), expirationTtl: 3_600 },
+    ]);
+  });
+
+  it("falls back cleanly to D1 when KV read or write fails", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    db.getSiteState.mockResolvedValue(freshState);
+    stubSiteStateCache();
+    const { kv } = stubKv({ failGet: true, failPut: true });
+    const waits: Promise<unknown>[] = [];
+    const cachedSiteState = await loadCachedSiteState();
+
+    const state = await cachedSiteState(ctx("https://x.test/", waits, { CACHE_KV: kv }));
+    await Promise.all(waits);
+
+    expect(state).toEqual(freshState);
+    expect(db.getSiteState).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -324,5 +473,115 @@ describe("cachePage site state", () => {
     await cachePage(ctx("https://x.test/"), 60, () => new Response("a"));
     await cachePage(ctx("https://x.test/about"), 60, () => new Response("b"));
     expect(db.getPublicationVersion).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cachePage KV L2", () => {
+  it("serves parameterless global pages from KV on L1 miss, preserves headers, and backfills L1", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    const l1Puts: Array<{ url: string; body: string; cacheControl: string | null }> = [];
+    vi.stubGlobal("caches", {
+      default: {
+        match: async () => undefined,
+        put: async (req: Request, res: Response) => {
+          l1Puts.push({
+            url: req.url,
+            body: await res.text(),
+            cacheControl: res.headers.get("Cache-Control"),
+          });
+        },
+      },
+    });
+    const { kv, gets } = stubKv({
+      initial: {
+        "v:7:page:/sitemap.xml": {
+          body: "<urlset/>",
+          headers: [
+            ["content-type", "application/xml; charset=utf-8"],
+            ["cache-control", "public, max-age=0, s-maxage=3600, stale-while-revalidate=7200"],
+            ["x-frame-options", "DENY"],
+          ],
+        },
+      },
+    });
+    const cachePage = await load();
+    const render = vi.fn(() => new Response("fresh"));
+    const waits: Promise<unknown>[] = [];
+
+    const response = await cachePage(
+      ctx("https://x.test/sitemap.xml", waits, { CACHE_KV: kv }),
+      3600,
+      render,
+      { site: false, globalTtlSeconds: 21_600 },
+    );
+    await Promise.all(waits);
+
+    expect(await response.text()).toBe("<urlset/>");
+    expect(response.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(gets).toEqual(["v:7:page:/sitemap.xml"]);
+    expect(render).not.toHaveBeenCalled();
+    expect(db.getSiteState).not.toHaveBeenCalled();
+    expect(l1Puts).toHaveLength(1);
+    expect(l1Puts[0]!.url).toContain("/sitemap.xml?__v=7");
+  });
+
+  it("renders once and writes both L1 and KV on L1+KV miss for parameterless routes", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    db.getSiteState.mockResolvedValue({ published: 5, sources: 2, topics: 3, inReview: 0, publicationVersion: "7" });
+    const keys = stubCache(false);
+    const { kv, puts } = stubKv();
+    const cachePage = await load();
+    const waits: Promise<unknown>[] = [];
+
+    const response = await cachePage(
+      ctx("https://x.test/?utm=ignored", waits, { CACHE_KV: kv }),
+      600,
+      () => new Response("<h1>Home</h1>", {
+        headers: { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" },
+      }),
+      { globalTtlSeconds: 900 },
+    );
+    await Promise.all(waits);
+
+    expect(await response.text()).toBe("<h1>Home</h1>");
+    expect(keys).toHaveLength(1);
+    const pagePuts = puts.filter((put) => put.key.includes(":page:"));
+    expect(pagePuts).toHaveLength(1);
+    expect(pagePuts[0]!.key).toBe("v:7:page:/");
+    expect(pagePuts[0]!.expirationTtl).toBe(900);
+    const stored = JSON.parse(pagePuts[0]!.value) as { body: string; headers: Array<[string, string]> };
+    expect(stored.body).toBe("<h1>Home</h1>");
+    expect(new Headers(stored.headers).get("X-Frame-Options")).toBe("DENY");
+  });
+
+  it("never reads or writes page entries in KV for filtered routes or article routes", async () => {
+    db.getPublicationVersion.mockResolvedValue("7");
+    db.getPublishedRevisionIdBySlug.mockResolvedValue("rev-1");
+    db.getSiteState.mockResolvedValue({ published: 5, sources: 2, topics: 3, inReview: 0, publicationVersion: "7" });
+    stubCache(false);
+    const { kv, gets, puts } = stubKv();
+    const cachePage = await load();
+    const waits: Promise<unknown>[] = [];
+
+    for (const url of [
+      "https://x.test/?source=src_cf",
+      "https://x.test/?topic=db",
+      "https://x.test/feed.xml?topic=db",
+    ]) {
+      await cachePage(ctx(url, waits, { CACHE_KV: kv }), 3600, () => new Response("ok"), {
+        globalTtlSeconds: 21_600,
+      });
+    }
+    await cachePage(ctx("https://x.test/articles/foo", waits, { CACHE_KV: kv }), 3600, () => new Response("art"), {
+      articleSlug: "foo",
+      globalTtlSeconds: 21_600,
+    });
+    await Promise.all(waits);
+
+    expect(gets.filter((key) => key.includes(":page:"))).toHaveLength(0);
+    expect(puts.filter((put) => put.key.includes(":page:"))).toHaveLength(0);
+    expect(gets.some((key) => key.startsWith("v:7:page:"))).toBe(false);
+    expect(puts.some((put) => put.key.startsWith("v:7:page:"))).toBe(false);
   });
 });

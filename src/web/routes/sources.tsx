@@ -1,13 +1,13 @@
 import type { Context } from "hono";
 import type { AppEnv } from "../../shared/env";
-import { listSources } from "../../infrastructure/db";
+import { cachedSources } from "../lib/cache";
 import { Layout } from "../components/layout";
 import { IconArrowUpRight, IconRss } from "../components/icons";
 import { sourceFeedPath } from "./meta";
 import { plural } from "../lib/format";
 
 export async function renderSources(c: Context<AppEnv>) {
-  const sources = await listSources(c.env.DB);
+  const sources = await cachedSources(c);
 
   return c.render(
     <Layout

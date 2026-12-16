@@ -139,9 +139,7 @@ export async function listFeedPage(
   const where: string[] = ["a.status = 'published'"];
 
   if (options.topic) {
-    where.push(`EXISTS (
-      SELECT 1 FROM article_topics at WHERE at.article_id = a.id AND at.topic_id = ?
-    )`);
+    where.push("a.topic_id = ?");
     bindings.push(options.topic);
   }
 
@@ -275,11 +273,12 @@ export async function searchArticlePage(
       .all<ArticleSourceRow & { match_snippet: string | null }>(),
     db
       .prepare(
-        `SELECT COUNT(*) AS total FROM articles a
-         WHERE a.status = 'published'${filterSql}
-           AND a.id IN (SELECT article_id FROM search_index WHERE search_index MATCH ?)`,
+        `SELECT COUNT(DISTINCT s.article_id) AS total
+         FROM search_index s
+         CROSS JOIN articles a ON a.id = s.article_id
+         WHERE search_index MATCH ? AND a.status = 'published'${filterSql}`,
       )
-      .bind(...extraBindings, match)
+      .bind(match, ...extraBindings)
       .first<{ total: number }>(),
   ]);
   const records: SearchResult[] = (rows.results ?? []).map((row) => ({
@@ -408,12 +407,11 @@ export async function listRelatedArticles(
     ? await db
         .prepare(
           `${ARTICLE_SELECT}
-           JOIN article_topics at ON at.article_id = a.id
-           WHERE a.status = 'published' AND a.id != ? AND at.topic_id = ?
-           ORDER BY a.published_at DESC
+           WHERE a.status = 'published' AND a.topic_id = ? AND a.id != ?
+           ORDER BY a.published_at DESC, a.id DESC
            LIMIT ?`,
         )
-        .bind(articleId, topicId, limit)
+        .bind(topicId, articleId, limit)
         .all<ArticleSourceRow>()
     : await db
         .prepare(
@@ -488,11 +486,14 @@ export async function listTopics(db: D1Database): Promise<Array<Topic & { count:
   const result = await db
     .prepare(
       `SELECT t.id, t.label, t.description, t.sort_order,
-              COUNT(a.id) AS count
+              COALESCE(c.count, 0) AS count
        FROM topics t
-       LEFT JOIN article_topics at ON at.topic_id = t.id
-       LEFT JOIN articles a ON a.id = at.article_id AND a.status = 'published'
-       GROUP BY t.id
+       LEFT JOIN (
+         SELECT topic_id, COUNT(*) AS count
+         FROM articles
+         WHERE status = 'published'
+         GROUP BY topic_id
+       ) c ON c.topic_id = t.id
        ORDER BY t.sort_order ASC, t.label ASC`,
     )
     .all<{

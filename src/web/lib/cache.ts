@@ -4,6 +4,7 @@ import {
   getPublishedRevisionIdBySlug,
   getPublicationVersion,
   getSiteState,
+  listSources,
   listTopics,
   type SiteState,
 } from "../../infrastructure/db";
@@ -11,6 +12,10 @@ import {
 const VERSION_TTL_MS = 30_000;
 const SITE_STATE_KEY = "https://site-state.internal/v1";
 const TOPICS_KEY = "https://topics.internal/v1";
+const SOURCES_KEY = "https://sources.internal/v1";
+const SITE_STATE_KV_TTL = 21_600;
+const TOPICS_KV_TTL = 21_600;
+const SOURCES_KV_TTL = 3_600;
 export const ARTICLE_CACHE_SECONDS = 6 * 60 * 60;
 // Workers must not share I/O promises across requests, so only the resolved
 // value is memoized.
@@ -23,6 +28,24 @@ async function publicationVersion(c: Context<AppEnv>): Promise<string> {
   return value;
 }
 
+function defaultCache(): Cache | null {
+  if (typeof caches === "undefined") return null;
+  return (caches as unknown as { default?: Cache }).default ?? null;
+}
+
+async function waitUntil(
+  c: Context<AppEnv>,
+  promise: Promise<unknown> | undefined,
+): Promise<void> {
+  if (!promise) return;
+  const safe = Promise.resolve(promise).catch(() => {});
+  try {
+    c.executionCtx.waitUntil(safe);
+  } catch {
+    await safe;
+  }
+}
+
 function freshSiteState(c: Context<AppEnv>): Promise<SiteState> {
   // 30s of count staleness is invisible to readers and keeps scanner traffic
   // (404s, junk filters) from re-running the COUNT scans on every request.
@@ -32,30 +55,71 @@ function freshSiteState(c: Context<AppEnv>): Promise<SiteState> {
 async function cachedJson<T>(
   c: Context<AppEnv>,
   keyBase: string,
+  kvKeySuffix: string,
+  kvTtlSeconds: number,
   load: () => Promise<T>,
 ): Promise<T> {
-  if (c.env.ENVIRONMENT !== "production" || typeof caches === "undefined") {
+  const cache = defaultCache();
+  const kv = c.env.CACHE_KV;
+  if (c.env.ENVIRONMENT !== "production" || (!cache && !kv)) {
     return load();
   }
 
+  let version: string | null = null;
   let key: Request | null = null;
   try {
-    const version = await publicationVersion(c);
+    version = await publicationVersion(c);
     key = new Request(`${keyBase}?v=${encodeURIComponent(version)}`, { method: "GET" });
-    const cache = (caches as unknown as { default: Cache }).default;
-    const hit = await cache.match(key);
-    if (hit) return (await hit.json()) as T;
   } catch {
-    // Cache reads are best effort; fall through to a fresh D1 read.
+    // Version lookup is best effort; fall through to a fresh D1 read.
+  }
+
+  if (cache && key) {
+    try {
+      const hit = await cache.match(key);
+      if (hit) return (await hit.json()) as T;
+    } catch {
+      // Cache reads are best effort; fall through to KV or D1.
+    }
+  }
+
+  const kvKey = kv && version !== null ? `v:${version}:${kvKeySuffix}` : null;
+  if (kv && kvKey) {
+    try {
+      const kvHit = await kv.get<T>(kvKey, "json");
+      if (kvHit !== null) {
+        if (cache && key) {
+          try {
+            await waitUntil(
+              c,
+              cache.put(
+                key,
+                new Response(JSON.stringify(kvHit), {
+                  headers: {
+                    "Content-Type": "application/json",
+                    "Cache-Control": "max-age=3600",
+                  },
+                }),
+              ),
+            );
+          } catch {
+            // Backfill failure must not fail the request.
+          }
+        }
+        return kvHit;
+      }
+    } catch {
+      // KV reads are best effort; fall through to a fresh D1 read.
+    }
   }
 
   const value = await load();
 
-  if (key) {
+  if (cache && key) {
     try {
-      const cache = (caches as unknown as { default: Cache }).default;
-      const put = cache
-        .put(
+      await waitUntil(
+        c,
+        cache.put(
           key,
           new Response(JSON.stringify(value), {
             headers: {
@@ -63,15 +127,21 @@ async function cachedJson<T>(
               "Cache-Control": "max-age=3600",
             },
           }),
-        )
-        .catch(() => {});
-      try {
-        c.executionCtx.waitUntil(put);
-      } catch {
-        await put;
-      }
+        ),
+      );
     } catch {
-      // A failed write must not fail the request; the value is still returned.
+      // A failed L1 write must not fail the request; the value is still returned.
+    }
+  }
+
+  if (kv && kvKey) {
+    try {
+      await waitUntil(
+        c,
+        kv.put(kvKey, JSON.stringify(value), { expirationTtl: kvTtlSeconds }),
+      );
+    } catch {
+      // A failed L2 write must not fail the request; the value is still returned.
     }
   }
 
@@ -81,13 +151,19 @@ async function cachedJson<T>(
 export async function cachedSiteState(c: Context<AppEnv>): Promise<SiteState> {
   const existing = c.get("site");
   if (existing) return existing;
-  return cachedJson(c, SITE_STATE_KEY, () => freshSiteState(c));
+  return cachedJson(c, SITE_STATE_KEY, "site-state", SITE_STATE_KV_TTL, () => freshSiteState(c));
 }
 
 export type CachedTopic = Awaited<ReturnType<typeof listTopics>>[number];
 
 export async function cachedTopics(c: Context<AppEnv>): Promise<CachedTopic[]> {
-  return cachedJson(c, TOPICS_KEY, () => listTopics(c.env.DB));
+  return cachedJson(c, TOPICS_KEY, "topics", TOPICS_KV_TTL, () => listTopics(c.env.DB));
+}
+
+export type CachedSource = Awaited<ReturnType<typeof listSources>>[number];
+
+export async function cachedSources(c: Context<AppEnv>): Promise<CachedSource[]> {
+  return cachedJson(c, SOURCES_KEY, "sources", SOURCES_KV_TTL, () => listSources(c.env.DB));
 }
 
 async function loadSite(c: Context<AppEnv>, enabled: boolean): Promise<void> {
@@ -113,7 +189,7 @@ export async function cachePage(
   c: Context<AppEnv>,
   ttlSeconds: number,
   render: () => Response | Promise<Response>,
-  options: { site?: boolean; articleSlug?: string } = {},
+  options: { site?: boolean; articleSlug?: string; globalTtlSeconds?: number } = {},
 ): Promise<Response> {
   const withSite = options.site !== false;
   if (c.env.ENVIRONMENT !== "production") {
@@ -121,7 +197,9 @@ export async function cachePage(
     return render();
   }
 
+  const kv = c.env.CACHE_KV;
   let key: Request;
+  let kvKey: string | null = null;
   if (options.articleSlug) {
     let revisionId: string | null;
     try {
@@ -155,6 +233,16 @@ export async function cachePage(
 
     try {
       const keyUrl = baseKeyUrl(c);
+      // Only cache parameterless global routes in KV so filtered/paginated queries
+      // never expand KV write volume.
+      if (
+        kv &&
+        options.globalTtlSeconds &&
+        options.globalTtlSeconds >= 60 &&
+        keyUrl.search === ""
+      ) {
+        kvKey = `v:${version}:page:${keyUrl.pathname}`;
+      }
       keyUrl.searchParams.set("__v", version);
       key = new Request(keyUrl.toString(), { method: "GET" });
     } catch {
@@ -163,34 +251,85 @@ export async function cachePage(
     }
   }
 
-  try {
-    const cache = (caches as unknown as { default: Cache }).default;
-    const hit = await cache.match(key);
-    if (hit) return hit;
-
-    await loadSite(c, withSite);
-    const response = await render();
-    if (response.status !== 200) return response;
-
-    const headers = new Headers(response.headers);
-    headers.set(
-      "Cache-Control",
-      `public, max-age=0, s-maxage=${ttlSeconds}, stale-while-revalidate=${ttlSeconds * 2}`,
-    );
-    const cacheable = new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers,
-    });
-
+  const cache = defaultCache();
+  if (cache) {
     try {
-      c.executionCtx.waitUntil(cache.put(key, cacheable.clone()));
+      const hit = await cache.match(key);
+      if (hit) return hit;
+    } catch {
+      // Cache reads are best effort; fall through to KV or origin.
+    }
+  }
+
+  if (kv && kvKey) {
+    try {
+      const kvHit = await kv.get<{ body: string; headers: Array<[string, string]> }>(
+        kvKey,
+        "json",
+      );
+      if (kvHit && typeof kvHit.body === "string" && Array.isArray(kvHit.headers)) {
+        const restored = new Response(kvHit.body, {
+          status: 200,
+          headers: new Headers(kvHit.headers),
+        });
+        if (cache) {
+          try {
+            await waitUntil(c, cache.put(key, restored.clone()));
+          } catch {
+            // Backfill failure must not fail the request.
+          }
+        }
+        return restored;
+      }
+    } catch {
+      // KV reads are best effort; fall through to origin render.
+    }
+  }
+
+  await loadSite(c, withSite);
+  const response = await render();
+  if (response.status !== 200) return response;
+
+  const headers = new Headers(response.headers);
+  headers.set(
+    "Cache-Control",
+    `public, max-age=0, s-maxage=${ttlSeconds}, stale-while-revalidate=${ttlSeconds * 2}`,
+  );
+  const cacheable = new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+
+  if (cache) {
+    try {
+      await waitUntil(c, cache.put(key, cacheable.clone()));
     } catch {
       // The test harness and some local runtimes do not expose an execution context.
     }
-    return cacheable;
-  } catch {
-    await loadSite(c, withSite);
-    return render();
   }
+
+  if (kv && kvKey) {
+    const ttl = options.globalTtlSeconds!;
+    const kvClone = cacheable.clone();
+    try {
+      await waitUntil(
+        c,
+        (async () => {
+          const body = await kvClone.text();
+          const headerEntries: Array<[string, string]> = [];
+          kvClone.headers.forEach((value, name) => {
+            headerEntries.push([name, value]);
+          });
+          await kv.put(kvKey, JSON.stringify({ body, headers: headerEntries }), {
+            expirationTtl: ttl,
+          });
+        })(),
+      );
+    } catch {
+      // KV write failure must not fail the request.
+    }
+  }
+
+  return cacheable;
 }
