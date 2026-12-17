@@ -59,8 +59,8 @@ export function Layout({
         <link rel="canonical" href={canonical} />
         <meta name="robots" content={noindex ? "noindex, nofollow" : "index, follow"} />
         <meta name="color-scheme" content="light dark" />
-        <meta name="theme-color" content="#f4f2ec" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#151513" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#161613" media="(prefers-color-scheme: dark)" />
         <meta property="og:type" content={ogType} />
         <meta property="og:site_name" content="Understory" />
         <meta property="og:title" content={title} />
@@ -81,8 +81,8 @@ export function Layout({
           <link rel="alternate" type="application/rss+xml" title={feed.title} href={feed.href} />
         ))}
         <link rel="alternate" type="text/plain" title="Understory for language models" href="/llms.txt" />
-        <link rel="preload" href="/assets/fonts/barlow-condensed-600.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
-        <link rel="preload" href="/assets/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+        <link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+        <link rel="preload" href="/assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
         <link rel="stylesheet" href="/assets/styles.css" />
         <script src="/assets/app.js" defer></script>
         {jsonLd ? (
@@ -97,30 +97,18 @@ export function Layout({
           Skip to the reading
         </a>
         <header class="masthead">
-          <div class="masthead__bar">
+          <div class="top-nav">
             <a class="brand" href="/" aria-label="Understory home">
-              <span class="brand__mark" aria-hidden="true" />
+              <span class="brand__mark" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                  <rect x="2" y="3" width="16" height="3" rx="1.5" fill="currentColor" />
+                  <rect x="2" y="8.5" width="11" height="3" rx="1.5" fill="var(--primary)" />
+                  <rect x="2" y="14" width="16" height="3" rx="1.5" fill="currentColor" />
+                </svg>
+              </span>
               <span class="brand__name">Understory</span>
-              <span class="brand__tagline">Engineering blogs, explained</span>
             </a>
-            <div class="masthead__right">
-              <button
-                type="button"
-                class="theme-toggle js-only"
-                data-theme-toggle
-                aria-label="Switch color theme"
-                aria-pressed="false"
-              >
-                Dark
-              </button>
-              <div class="stamp" aria-hidden="true">
-                <span class="stamp__row">Field notes</span>
-                <span class="stamp__row stamp__row--strong">Issue {issue}</span>
-              </div>
-            </div>
-          </div>
-          <div class="masthead__rule" />
-          <div class="masthead__navrow">
+
             <nav class="nav" aria-label="Primary">
               {NAV.map((item) => (
                 <a
@@ -132,11 +120,34 @@ export function Layout({
                 </a>
               ))}
             </nav>
-            <p class="masthead__meta">
-              <span>{site.published}</span> explained <span class="sep">/</span>{" "}
-              <span>{site.sources}</span> sources <span class="sep">/</span> rev{" "}
-              <span>{issue}</span>
-            </p>
+
+            <div class="masthead__right">
+              <button
+                type="button"
+                class="theme-toggle js-only"
+                data-theme-toggle
+                aria-label="Switch color theme"
+                aria-pressed="false"
+              >
+                Dark
+              </button>
+              <details class="nav-mobile">
+                <summary class="nav-mobile__toggle" aria-label="Navigation menu">
+                  Menu
+                </summary>
+                <nav class="nav-mobile__menu" aria-label="Mobile navigation">
+                  {NAV.map((item) => (
+                    <a
+                      href={item.href}
+                      class={active === item.id ? "nav-mobile__link nav-mobile__link--active" : "nav-mobile__link"}
+                      aria-current={active === item.id ? "page" : undefined}
+                    >
+                      {item.label}
+                    </a>
+                  ))}
+                </nav>
+              </details>
+            </div>
           </div>
         </header>
 
@@ -144,38 +155,70 @@ export function Layout({
         <p id="bookmark-status" class="bookmark-status" role="status" aria-atomic="true" />
 
         <footer class="site-footer">
-          <div class="colophon">
-            <div class="colophon__field">
-              <span class="field-label">Drawn from</span>
-              <a class="field-value" href="https://engineeringblogs.xyz/" rel="noopener">
-                engineeringblogs.xyz <IconArrowUpRight size={11} />
-              </a>
+          <div class="site-footer__inner">
+            <div class="site-footer__grid">
+              <div class="site-footer__col site-footer__col--brand">
+                <a class="brand brand--footer" href="/">
+                  <span class="brand__mark" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                      <rect x="2" y="3" width="16" height="3" rx="1.5" fill="currentColor" />
+                      <rect x="2" y="8.5" width="11" height="3" rx="1.5" fill="var(--primary)" />
+                      <rect x="2" y="14" width="16" height="3" rx="1.5" fill="currentColor" />
+                    </svg>
+                  </span>
+                  <span class="brand__name">Understory</span>
+                </a>
+                <p class="site-footer__desc">
+                  Engineering blogs, explained. Context, mechanism, diagrams, and sources drawn from{" "}
+                  <a href="https://engineeringblogs.xyz/" rel="noopener">
+                    engineeringblogs.xyz <IconArrowUpRight size={11} />
+                  </a>.
+                </p>
+              </div>
+              <div class="site-footer__col">
+                <span class="field-label">Navigate</span>
+                <nav class="footer-col-nav" aria-label="Navigate">
+                  <a href="/">Index</a>
+                  <a href="/topics">Topics</a>
+                  <a href="/sources">Sources</a>
+                  <a href="/bookmarks">Bookmarks</a>
+                  <a href="/search">Search</a>
+                </nav>
+              </div>
+              <div class="site-footer__col">
+                <span class="field-label">Editorial</span>
+                <nav class="footer-col-nav" aria-label="Editorial">
+                  <a href="/about">How it works</a>
+                  <a href="/about#editorial">Editorial policy</a>
+                  <a href="/feed.xml">RSS feed</a>
+                  <a href="/llms.txt">llms.txt</a>
+                </nav>
+              </div>
+              <div class="site-footer__col">
+                <span class="field-label">Edition</span>
+                <dl class="footer-stats">
+                  <div>
+                    <dt>Explained</dt>
+                    <dd>{site.published} articles</dd>
+                  </div>
+                  <div>
+                    <dt>Sources</dt>
+                    <dd>{site.sources} publishers</dd>
+                  </div>
+                  <div>
+                    <dt>Revision</dt>
+                    <dd>Rev {issue}</dd>
+                  </div>
+                </dl>
+              </div>
             </div>
-            <div class="colophon__field">
-              <span class="field-label">Explained</span>
-              <span class="field-value">{site.published} articles</span>
+            <div class="site-footer__note">
+              <p>
+                Understory is an independent reading layer. Original articles belong to their
+                authors and publishers; every explainer links to the source it was built from.
+              </p>
+              <p class="site-footer__stamp">Set in Inter and JetBrains Mono.</p>
             </div>
-            <div class="colophon__field">
-              <span class="field-label">Sources</span>
-              <span class="field-value">{site.sources} publishers</span>
-            </div>
-            <div class="colophon__field">
-              <span class="field-label">Edition</span>
-              <span class="field-value">Rev {issue}</span>
-            </div>
-          </div>
-          <div class="site-footer__note">
-            <p>
-              Understory is an independent reading layer. Original articles belong to their
-              authors and publishers; every explainer links to the source it was built from.
-            </p>
-            <nav class="footer-nav" aria-label="Footer">
-              <a href="/about">How it works</a>
-              <a href="/about#editorial">Editorial policy</a>
-              <a href="/sources">Sources</a>
-              <a href="/search">Search</a>
-            </nav>
-            <p class="site-footer__stamp">Set in Barlow Condensed, Source Serif 4, and Spline Sans Mono.</p>
           </div>
         </footer>
       </body>

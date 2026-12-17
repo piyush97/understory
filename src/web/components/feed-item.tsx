@@ -32,7 +32,7 @@ export function FeedItem({ article, index, pending = false, snippet = null }: Fe
       <div class="feed-item__body">
         <div class="feed-item__topline">
           {pending ? (
-            <span class="status-tag">
+            <span class={`status-tag status-tag--${article.status}`}>
               <span class="status-tag__dot" aria-hidden="true" />
               {status}
             </span>

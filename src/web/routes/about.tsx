@@ -202,9 +202,8 @@ export function renderAbout(c: Context<AppEnv>) {
                 </a>
                 , a public index run by Peter Cooper. The original authors and publishers own
                 their work. Type is set in{" "}
-                <a href="/assets/fonts/OFL-Barlow-Condensed.txt">Barlow Condensed</a>,{" "}
-                <a href="/assets/fonts/OFL-Source-Serif-4.txt">Source Serif 4</a>, and{" "}
-                <a href="/assets/fonts/OFL-Spline-Sans-Mono.txt">Spline Sans Mono</a>, all under
+                <a href="/assets/fonts/OFL-Inter.txt">Inter</a> and{" "}
+                <a href="/assets/fonts/OFL-JetBrains-Mono.txt">JetBrains Mono</a>, both under
                 the SIL Open Font License.
               </p>
               <p>

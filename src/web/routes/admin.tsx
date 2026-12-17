@@ -235,7 +235,7 @@ export async function renderAdmin(
               <div class="admin-stats">
                 {(["pending", "running", "deferred", "failed"] as const).map((state) => (
                   <div>
-                    <span class="field-label">{state}</span>
+                    <span class={`status-tag status-tag--${state}`}>{state}</span>
                     <strong>{pipeline.jobs[state]}</strong>
                   </div>
                 ))}
@@ -815,7 +815,7 @@ function renderLogin(c: Context<AppEnv>, missingToken: boolean) {
               required
               minlength={8}
             />
-            <button class="button button--solid" type="submit">
+            <button class="button button--primary" type="submit">
               Open the desk <IconArrowRight size={14} />
             </button>
           </form>
@@ -1209,7 +1209,7 @@ export async function renderReview(c: Context<AppEnv>) {
                   <form class="admin-action-form" method="post" action={`/admin/revisions/${revision.id}/approve`}>
                     <label for="approve-note">Review note (optional)</label>
                     <textarea id="approve-note" name="note" rows={3} maxlength={800} />
-                    <button class="button button--solid" type="submit">
+                    <button class="button button--primary" type="submit">
                       <IconCheck size={14} /> Approve and publish
                     </button>
                   </form>

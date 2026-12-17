@@ -42,7 +42,7 @@ export async function renderNotFound(c: Context<AppEnv>) {
           The link may be old, or the revision may have been withdrawn. The index is the best
           place to pick up the trail.
         </p>
-        <a class="button button--solid" href="/">
+        <a class="button button--primary" href="/">
           <IconArrowLeft size={14} /> Back to the index
         </a>
       </div>
@@ -71,7 +71,7 @@ export async function renderError(c: Context<AppEnv>) {
           Something failed while rendering this page. The reading is still on the original
           publisher, and the index is still available.
         </p>
-        <a class="button button--solid" href="/">
+        <a class="button button--primary" href="/">
           <IconArrowLeft size={14} /> Back to the index
         </a>
       </div>

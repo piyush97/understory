@@ -120,7 +120,7 @@ export async function renderSearch(c: Context<AppEnv>) {
                   ))}
               </select>
             </div>
-            <button class="button" type="submit">
+            <button class="button button--primary" type="submit">
               Search
             </button>
           </div>
