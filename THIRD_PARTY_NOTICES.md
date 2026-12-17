@@ -48,6 +48,8 @@ license text for each family is included next to the font files.
 | Barlow Condensed | `public/assets/fonts/barlow-condensed-500.woff2`, `barlow-condensed-600.woff2` | Copyright 2017 The Barlow Project Authors | [OFL-Barlow-Condensed.txt](public/assets/fonts/OFL-Barlow-Condensed.txt) |
 | Source Serif 4 | `public/assets/fonts/source-serif-4.woff2`, `source-serif-4-italic.woff2` | Copyright 2014 The Source Serif 4 Project Authors | [OFL-Source-Serif-4.txt](public/assets/fonts/OFL-Source-Serif-4.txt) |
 | Spline Sans Mono | `public/assets/fonts/spline-sans-mono.woff2` | Copyright 2022 The Spline Sans Mono Project Authors | [OFL-Spline-Sans-Mono.txt](public/assets/fonts/OFL-Spline-Sans-Mono.txt) |
+| Inter | `public/assets/fonts/inter-latin.woff2`, `inter-latin-italic.woff2` | Copyright 2020 The Inter Project Authors | [OFL-Inter.txt](public/assets/fonts/OFL-Inter.txt) |
+| JetBrains Mono | `public/assets/fonts/jetbrains-mono-latin.woff2` | Copyright 2020 JetBrains s.r.o. | [OFL-JetBrains-Mono.txt](public/assets/fonts/OFL-JetBrains-Mono.txt) |
 
 Upstream projects:
 

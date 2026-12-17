@@ -148,7 +148,7 @@ function ArticleHeader({
 
       <div class="article-actions">
         <a
-          class="button button--solid"
+          class="button button--primary"
           href={article.canonicalUrl}
           target="_blank"
           rel="noopener"
