@@ -27,6 +27,14 @@ export function renderRobots(c: Context<AppEnv>) {
     "User-agent: *",
     "Allow: /",
     "Disallow: /admin",
+    // Pagination, publisher x topic cross-filters, and search results are
+    // noindex and each one costs a D1 query; crawlers walking every
+    // combination exhausted the daily D1 read quota. Articles stay reachable
+    // through the sitemap and the single-filter topic and publisher pages.
+    "Disallow: /*?*cursor=",
+    "Disallow: /*?*topic=*source=",
+    "Disallow: /*?*source=*topic=",
+    "Disallow: /search",
     "",
     `# Agent index: ${absoluteUrl(c.env.SITE_URL, "/llms.txt")}`,
     `Sitemap: ${sitemap}`,
