@@ -16,11 +16,26 @@ export type Provenance = {
   };
 };
 
+const MAX_CACHE_ENTRIES = 64;
+const MAX_CACHED_JSON_LENGTH = 65_536;
+const EXPLANATION_CACHE = new Map<string, Explanation>();
+
 export function parseExplanation(value: string): Explanation | null {
+  const cached = EXPLANATION_CACHE.get(value);
+  if (cached) return cached;
+
   try {
     const parsed: unknown = JSON.parse(value);
     const result = validateExplanation(parsed);
-    return result.ok ? result.value : null;
+    if (!result.ok) return null;
+    if (value.length <= MAX_CACHED_JSON_LENGTH) {
+      if (EXPLANATION_CACHE.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = EXPLANATION_CACHE.keys().next().value;
+        if (oldestKey !== undefined) EXPLANATION_CACHE.delete(oldestKey);
+      }
+      EXPLANATION_CACHE.set(value, result.value);
+    }
+    return result.value;
   } catch {
     return null;
   }

@@ -58,22 +58,33 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function hasAnyTerm(text: string, terms: readonly string[]): boolean {
-  return terms.some((term) =>
-    new RegExp(`\\b${escapeRegExp(term)}\\b`, "i").test(text),
-  );
-}
+const MECHANISM_TERM_PATTERNS = MECHANISM_TERMS.map(
+  (term) => new RegExp(`\\b${escapeRegExp(term)}\\b`, "i"),
+);
+const MECHANISM_ANY_PATTERN = new RegExp(
+  `\\b(?:${MECHANISM_TERMS.map(escapeRegExp).join("|")})\\b`,
+  "i",
+);
+const TITLE_MECHANISM_ANY_PATTERN = new RegExp(
+  `\\b(?:${TITLE_MECHANISM_TERMS.map(escapeRegExp).join("|")})\\b`,
+  "i",
+);
+const PROMOTIONAL_PATTERNS = PROMOTIONAL_PHRASES.map(
+  (phrase) => new RegExp(escapeRegExp(phrase), "gi"),
+);
+const TITLE_TOKEN = /[a-z0-9]+/g;
+const VERSION_TOKEN = /^v?\d+(?:\.\d+)*$/;
 
-function countMechanismTerms(text: string, terms: readonly string[]): number {
+function countPatternMatches(text: string, patterns: readonly RegExp[]): number {
   let count = 0;
-  for (const term of terms) {
-    if (new RegExp(`\\b${escapeRegExp(term)}\\b`, "i").test(text)) count += 1;
+  for (const pattern of patterns) {
+    if (pattern.test(text)) count += 1;
   }
   return count;
 }
 
-function countOccurrences(text: string, phrase: string): number {
-  return text.match(new RegExp(escapeRegExp(phrase), "gi"))?.length ?? 0;
+function countOccurrences(text: string, pattern: RegExp): number {
+  return text.match(pattern)?.length ?? 0;
 }
 
 export function classifyUrl(url: string): UrlKind {
@@ -93,35 +104,42 @@ export function classifyUrl(url: string): UrlKind {
 export function scoreSource(input: SelectionInput): SelectionDecision {
   const { title, url, blocks, wordCount } = input;
 
-  const codeCount = blocks.filter((block) => block.kind === "code").length;
-  const headingCount = blocks.filter((block) => block.kind === "heading").length;
-  const headingText = blocks
-    .filter((block) => block.kind === "heading")
-    .map((block) => block.text)
-    .join(" ");
-  const allText = blocks.map((block) => block.text).join(" ");
+  let codeCount = 0;
+  let headingCount = 0;
+  const headingParts: string[] = [];
+  const allParts: string[] = [];
+  for (const block of blocks) {
+    if (block.kind === "code") codeCount += 1;
+    else if (block.kind === "heading") {
+      headingCount += 1;
+      headingParts.push(block.text);
+    }
+    allParts.push(block.text);
+  }
+  const headingText = headingParts.join(" ");
+  const allText = allParts.join(" ");
 
   const metricCount = allText.match(METRIC_PATTERN)?.length ?? 0;
-  const mechanismHeadingCount = countMechanismTerms(
+  const mechanismHeadingCount = countPatternMatches(
     `${title} ${headingText}`,
-    MECHANISM_TERMS,
+    MECHANISM_TERM_PATTERNS,
   );
-  const mechanismCountAll = countMechanismTerms(`${title} ${allText}`, MECHANISM_TERMS);
-  const promotionalCount = PROMOTIONAL_PHRASES.reduce(
-    (total, phrase) => total + countOccurrences(allText, phrase),
-    0,
-  );
+  const mechanismCountAll = countPatternMatches(`${title} ${allText}`, MECHANISM_TERM_PATTERNS);
+  let promotionalCount = 0;
+  for (const pattern of PROMOTIONAL_PATTERNS) {
+    promotionalCount += countOccurrences(allText, pattern);
+  }
   const promotionalDensity = (promotionalCount / Math.max(wordCount, 1)) * 1000;
 
   const urlKind = classifyUrl(url);
-  const titleHasMechanism = hasAnyTerm(title, MECHANISM_TERMS);
+  const titleHasMechanism = MECHANISM_ANY_PATTERN.test(title);
 
   let score = 50;
   const reasons: string[] = [];
 
   // Negative signals, in rubric order.
   if (RELEASE_TITLE_PATTERN.test(title)) {
-    const penalty = hasAnyTerm(title, TITLE_MECHANISM_TERMS) ? 15 : 30;
+    const penalty = TITLE_MECHANISM_ANY_PATTERN.test(title) ? 15 : 30;
     score -= penalty;
     reasons.push(`release/announcement title (-${penalty})`);
   }
@@ -215,13 +233,31 @@ export function scoreSource(input: SelectionInput): SelectionDecision {
 }
 
 export function normalizeTitle(title: string): string[] {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean)
-    .filter((token) => !TITLE_STOPWORDS.has(token))
-    .filter((token) => !/^v?\d+(?:\.\d+)*$/.test(token));
+  const lower = title.toLowerCase();
+  const tokens: string[] = [];
+  TITLE_TOKEN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = TITLE_TOKEN.exec(lower)) !== null) {
+    const token = match[0];
+    if (!TITLE_STOPWORDS.has(token) && !VERSION_TOKEN.test(token)) {
+      tokens.push(token);
+    }
+  }
+  return tokens;
+}
+
+function normalizeTitleSet(title: string): Set<string> {
+  const lower = title.toLowerCase();
+  const tokens = new Set<string>();
+  TITLE_TOKEN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = TITLE_TOKEN.exec(lower)) !== null) {
+    const token = match[0];
+    if (!TITLE_STOPWORDS.has(token) && !VERSION_TOKEN.test(token)) {
+      tokens.add(token);
+    }
+  }
+  return tokens;
 }
 
 const INSTALMENT_PATTERN =
@@ -296,20 +332,66 @@ export function findDuplicate(
   title: string,
   candidates: DuplicateCandidate[],
 ): DuplicateCandidate | null {
-  const sorted = [...candidates].sort((a, b) => {
-    const aTime = Date.parse(a.publishedAt);
-    const bTime = Date.parse(b.publishedAt);
-    const aValue = Number.isNaN(aTime) ? 0 : aTime;
-    const bValue = Number.isNaN(bTime) ? 0 : bTime;
-    if (aValue !== bValue) return aValue - bValue;
-    if (a.id === b.id) return 0;
-    return a.id < b.id ? -1 : 1;
-  });
+  const left = normalizeTitleSet(title);
+  if (left.size < 3) return null;
 
-  for (const candidate of sorted) {
-    if (isNearDuplicate(title, candidate.originalTitle)) return candidate;
+  let leftInstalmentKey: string | null = null;
+  let leftCapitalized: Set<string> | null = null;
+  let best: DuplicateCandidate | null = null;
+  let bestTime = Infinity;
+
+  for (const candidate of candidates) {
+    const right = normalizeTitleSet(candidate.originalTitle);
+    if (right.size === 0) continue;
+
+    let shared = 0;
+    for (const token of left) {
+      if (right.has(token)) shared += 1;
+    }
+
+    const overlaps =
+      (shared >= 3 && shared / Math.min(left.size, right.size) >= 0.8) ||
+      (shared >= 4 && shared / (left.size + right.size - shared) >= 0.6);
+    if (!overlaps) continue;
+
+    if (leftInstalmentKey === null) {
+      leftInstalmentKey = instalmentMarkers(title).join("|");
+    }
+    if (leftInstalmentKey.length > 0) {
+      const rightInstalmentKey = instalmentMarkers(candidate.originalTitle).join("|");
+      if (rightInstalmentKey.length > 0 && leftInstalmentKey !== rightInstalmentKey) continue;
+    }
+
+    const leftUnique: string[] = [];
+    for (const token of left) {
+      if (!right.has(token)) leftUnique.push(token);
+    }
+    if (leftUnique.length > 0) {
+      const rightUnique: string[] = [];
+      for (const token of right) {
+        if (!left.has(token)) rightUnique.push(token);
+      }
+      if (rightUnique.length > 0) {
+        leftCapitalized ??= capitalizedTitleTokens(title);
+        const rightCapitalized = capitalizedTitleTokens(candidate.originalTitle);
+        if (
+          leftUnique.some((token) => leftCapitalized!.has(token)) &&
+          rightUnique.some((token) => rightCapitalized.has(token))
+        ) {
+          continue;
+        }
+      }
+    }
+
+    const parsed = Date.parse(candidate.publishedAt);
+    const time = Number.isNaN(parsed) ? 0 : parsed;
+    if (best === null || time < bestTime || (time === bestTime && candidate.id < best.id)) {
+      best = candidate;
+      bestTime = time;
+    }
   }
-  return null;
+
+  return best;
 }
 
 export function duplicateWindowStart(
@@ -326,11 +408,11 @@ export function preScoreCandidate(
   url: string,
 ): { score: number; forcedSkip: boolean } {
   const urlKind = classifyUrl(url);
-  const titleHasMechanism = hasAnyTerm(title, MECHANISM_TERMS);
+  const titleHasMechanism = MECHANISM_ANY_PATTERN.test(title);
   let score = 50;
 
   if (RELEASE_TITLE_PATTERN.test(title)) {
-    score -= hasAnyTerm(title, TITLE_MECHANISM_TERMS) ? 15 : 30;
+    score -= TITLE_MECHANISM_ANY_PATTERN.test(title) ? 15 : 30;
   }
   if (urlKind === "docs") score -= 30;
   else if (urlKind === "archive") score -= 25;

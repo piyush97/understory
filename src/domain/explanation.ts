@@ -242,26 +242,83 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-export function countWords(explanation: Explanation): number {
-  const text: string[] = [
-    explanation.contextHeadline,
-    explanation.dek,
-    explanation.oneSentence,
-    ...explanation.tldr,
-  ];
+function isEcmaWhitespace(code: number): boolean {
+  return (
+    code === 32 ||
+    (code >= 9 && code <= 13) ||
+    code === 160 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0xfeff
+  );
+}
 
-  for (const section of explanation.sections) {
-    for (const block of section.blocks) {
-      text.push(...blockText(block));
+function countWordsInString(value: string | undefined | null): number {
+  if (typeof value !== "string" || value.length === 0) return 0;
+  let words = 0;
+  let inWord = false;
+  for (let i = 0; i < value.length; i += 1) {
+    const ws = isEcmaWhitespace(value.charCodeAt(i));
+    if (ws) {
+      inWord = false;
+    } else if (!inWord) {
+      inWord = true;
+      words += 1;
     }
   }
+  return words;
+}
 
-  for (const block of explanation.eli5.body) text.push(...blockText(block));
-  text.push(explanation.eli5.limit);
-  for (const tradeoff of explanation.tradeoffs) text.push(tradeoff.title, tradeoff.body);
-  text.push(...explanation.whenUseful, ...explanation.caveats);
+function countBlockWords(block: Block): number {
+  let total = 0;
+  switch (block.type) {
+    case "code":
+      total += countWordsInString(block.code);
+      if (block.caption) total += countWordsInString(block.caption);
+      return total;
+    case "list":
+      for (const item of block.items) {
+        for (const run of item) total += countWordsInString(run.text);
+      }
+      return total;
+    case "p":
+      for (const run of block.runs) total += countWordsInString(run.text);
+      return total;
+    case "quote":
+      for (const run of block.runs) total += countWordsInString(run.text);
+      if (block.attribution) total += countWordsInString(block.attribution);
+      return total;
+    case "note":
+      total += countWordsInString(block.title);
+      for (const run of block.runs) total += countWordsInString(run.text);
+      return total;
+  }
+}
 
-  return text.join(" ").trim().split(/\s+/).filter(Boolean).length;
+export function countWords(explanation: Explanation): number {
+  let total =
+    countWordsInString(explanation.contextHeadline) +
+    countWordsInString(explanation.dek) +
+    countWordsInString(explanation.oneSentence) +
+    countWordsInString(explanation.eli5.limit);
+
+  for (const item of explanation.tldr) total += countWordsInString(item);
+  for (const section of explanation.sections) {
+    for (const block of section.blocks) total += countBlockWords(block);
+  }
+  for (const block of explanation.eli5.body) total += countBlockWords(block);
+  for (const tradeoff of explanation.tradeoffs) {
+    total += countWordsInString(tradeoff.title) + countWordsInString(tradeoff.body);
+  }
+  for (const item of explanation.whenUseful) total += countWordsInString(item);
+  for (const item of explanation.caveats) total += countWordsInString(item);
+
+  return total;
 }
 
 /**

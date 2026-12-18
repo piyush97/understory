@@ -42,21 +42,46 @@ const WORD_NUMBERS: Record<string, string[]> = {
   "1000000000": ["billion"],
 };
 
+const WORD_NUMBER_PATTERNS: Record<string, RegExp> = Object.fromEntries(
+  Object.entries(WORD_NUMBERS).map(([num, words]) => [
+    num,
+    new RegExp(`(?<![\\p{L}])(?:${words.join("|")})(?![\\p{L}])`, "u"),
+  ]),
+);
+
 const SCALE: Record<string, number> = {
   k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, bn: 1e9, billion: 1e9, trillion: 1e12,
 };
 
+const NON_ASCII = /[^\x00-\x7F]/;
+const SINGLE_QUOTES = /[\u2018\u2019\u201A\u201B\u2032`]/g;
+const DOUBLE_QUOTES = /[\u201C\u201D\u201E\u201F\u2033]/g;
+const DASHES = /[\u2010-\u2015\u2212]/g;
+const THOUSANDS_COMMA = /(\d),(?=\d{3}(?!\d))/g;
+const MULTI_OR_NON_SPACE_WS = /\s{2}|[\t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/;
+const WHITESPACE_RUN = /\s+/g;
+const DIGIT_OR_NON_ASCII = /\d|[^\x00-\x7F]/;
+
 /** Case, typographic quotes and dashes, thousands separators, and whitespace. */
 export function normalizeForMatch(text: string): string {
-  return text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\u2018\u2019\u201A\u201B\u2032`]/g, "'")
-    .replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
-    .replace(/[\u2010-\u2015\u2212]/g, "-")
-    .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
+  const hasNonAscii = NON_ASCII.test(text);
+  let out = hasNonAscii
+    ? text
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(SINGLE_QUOTES, "'")
+        .replace(DOUBLE_QUOTES, '"')
+        .replace(DASHES, "-")
+    : text.toLowerCase();
+
+  if (!hasNonAscii && out.includes("`")) {
+    out = out.replace(/`/g, "'");
+  }
+  if (out.includes(",")) {
+    out = out.replace(THOUSANDS_COMMA, "$1");
+  }
+  out = out.trim();
+  return MULTI_OR_NON_SPACE_WS.test(out) ? out.replace(WHITESPACE_RUN, " ") : out;
 }
 
 type SourceIndex = { text: string; numbers: Set<string> };
@@ -73,20 +98,17 @@ function canonicalNumber(raw: string): string {
   return Number.isFinite(value) ? String(value) : raw;
 }
 
-function hasWord(text: string, word: string): boolean {
-  return new RegExp(`(?<![\\p{L}])${word}(?![\\p{L}])`, "u").test(text);
-}
-
 function numberIsGrounded(raw: string, unit: string | undefined, source: SourceIndex): boolean {
   const canonical = canonicalNumber(raw);
   if (source.numbers.has(canonical)) return true;
   const scale = unit ? SCALE[unit.toLowerCase()] : undefined;
   if (scale && source.numbers.has(String(Number(raw) * scale))) return true;
-  return (WORD_NUMBERS[canonical] ?? []).some((word) => hasWord(source.text, word));
+  return WORD_NUMBER_PATTERNS[canonical]?.test(source.text) ?? false;
 }
 
 /** Quantities in a piece of prose that the source never states. */
 export function ungroundedQuantities(prose: string, source: SourceIndex): string[] {
+  if (!DIGIT_OR_NON_ASCII.test(prose)) return [];
   const missing: string[] = [];
   for (const match of normalizeForMatch(prose).matchAll(QUANTITY)) {
     const raw = match[1] ?? match[3];
@@ -94,7 +116,7 @@ export function ungroundedQuantities(prose: string, source: SourceIndex): string
     if (match[3] && /^(19|20)\d{2}$/.test(raw)) continue; // calendar years
     if (!numberIsGrounded(raw, match[2], source)) missing.push(match[0].trim());
   }
-  return [...new Set(missing)];
+  return missing.length <= 1 ? missing : [...new Set(missing)];
 }
 
 /** True when every substantial fragment of the quote appears in the source. */
