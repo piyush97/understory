@@ -56,9 +56,4 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      # Cloudflare Builds deploys the web Worker but never applies D1
-      # migrations, so index migrations silently stayed local. Migrations here
-      # are additive and safe to apply before either Worker ships.
-      - name: Apply D1 migrations
-        run: npm run db:migrate:remote
       - run: npm run deploy:pipeline
