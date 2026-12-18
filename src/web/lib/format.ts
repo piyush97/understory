@@ -21,8 +21,28 @@ const stampFormat = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
 export function formatDate(value: string): string {
-  return dayFormat.format(new Date(value));
+  const date = new Date(value);
+  const year = date.getUTCFullYear();
+  if (Number.isFinite(year) && year >= 1000 && year <= 9999) {
+    return `${SHORT_MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${year}`;
+  }
+  return dayFormat.format(date);
 }
 
 export function formatShortDate(value: string): string {

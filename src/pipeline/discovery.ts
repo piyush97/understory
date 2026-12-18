@@ -41,13 +41,28 @@ const ENTITIES: Record<string, string> = {
   ldquo: "“",
 };
 
+const HEX_ENTITY = /&#x([0-9a-f]+);/gi;
+const DEC_ENTITY = /&#([0-9]+);/g;
+const NAMED_ENTITY = /&([a-z]+);/gi;
+const MULTI_OR_NON_SPACE_WS = /\s{2}|[\t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/;
+const WHITESPACE_RUN = /\s+/g;
+const ATTR_PATTERNS = new Map<string, RegExp>();
+const TAG_PATTERNS = new Map<string, RegExp>();
+
 export function decodeEntities(value: string): string {
-  return value
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#([0-9]+);/g, (_, decimal: string) => String.fromCodePoint(Number.parseInt(decimal, 10)))
-    .replace(/&([a-z]+);/gi, (match, name: string) => ENTITIES[name.toLowerCase()] ?? match)
-    .replace(/\s+/g, " ")
-    .trim();
+  let out = value;
+  if (out.includes("&")) {
+    if (out.includes("&#")) {
+      out = out
+        .replace(HEX_ENTITY, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+        .replace(DEC_ENTITY, (_, decimal: string) => String.fromCodePoint(Number.parseInt(decimal, 10)));
+    }
+    if (out.includes("&")) {
+      out = out.replace(NAMED_ENTITY, (match, name: string) => ENTITIES[name.toLowerCase()] ?? match);
+    }
+  }
+  const trimmed = out.trim();
+  return MULTI_OR_NON_SPACE_WS.test(trimmed) ? trimmed.replace(WHITESPACE_RUN, " ") : trimmed;
 }
 
 export function parseHeadingDate(value: string): string | null {
@@ -156,7 +171,12 @@ export function parseOpml(xml: string): FeedOutline[] {
 }
 
 function attribute(attrs: string, name: string): string | null {
-  const match = attrs.match(new RegExp(`${name}\\s*=\\s*["']([^"']*)["']`, "i"));
+  let pattern = ATTR_PATTERNS.get(name);
+  if (!pattern) {
+    pattern = new RegExp(`${name}\\s*=\\s*["']([^"']*)["']`, "i");
+    ATTR_PATTERNS.set(name, pattern);
+  }
+  const match = attrs.match(pattern);
   return match?.[1] ? decodeEntities(match[1]) : null;
 }
 
@@ -232,10 +252,16 @@ function unwrapCdata(value: string): string {
 }
 
 function tagText(block: string, tag: string): string | null {
-  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = block.match(new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, "i"));
+  let pattern = TAG_PATTERNS.get(tag);
+  if (!pattern) {
+    const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern = new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, "i");
+    TAG_PATTERNS.set(tag, pattern);
+  }
+  const match = block.match(pattern);
   if (!match?.[1]) return null;
-  const text = unwrapCdata(match[1]).trim();
+  const raw = match[1];
+  const text = (raw.includes("<![CDATA[") ? unwrapCdata(raw) : raw).trim();
   return text.length > 0 ? text : null;
 }
 

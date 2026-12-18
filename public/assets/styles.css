@@ -301,9 +301,9 @@ code {
   min-height: 64px;
   margin: 0 auto;
   padding: 0 var(--gutter);
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 24px;
 }
 
@@ -311,6 +311,7 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  justify-self: start;
   text-decoration: none;
   color: var(--ink);
   flex: 0 0 auto;
@@ -340,34 +341,46 @@ code {
 .nav {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-self: center;
+  gap: 4px;
 }
 
 .nav__link {
-  padding: 7px 12px;
-  border-radius: var(--rounded-sm);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 64px;
+  padding: 0 12px;
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
   text-decoration: none;
   color: var(--muted);
-  transition: color 140ms ease, background-color 140ms ease;
+  transition: color 140ms ease;
 }
 
 .nav__link:hover {
   color: var(--ink);
-  background: var(--hairline-soft);
 }
 
 .nav__link--active {
   color: var(--ink);
-  background: var(--surface-card);
-  border: 1px solid var(--hairline);
+}
+
+.nav__link--active::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ink);
 }
 
 .masthead__right {
   display: flex;
   align-items: center;
+  justify-self: end;
   gap: 10px;
   flex: 0 0 auto;
 }
@@ -3040,6 +3053,10 @@ textarea {
 }
 
 @media (max-width: 768px) {
+  .top-nav {
+    display: flex;
+    justify-content: space-between;
+  }
   .nav,
   .nav-search {
     display: none;
