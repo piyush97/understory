@@ -334,17 +334,9 @@
       stored = null;
     }
 
-    function systemPrefersDark() {
-      return (
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches
-      );
-    }
-
     function effectiveTheme() {
       var explicit = document.documentElement.dataset ? document.documentElement.dataset.theme : "";
-      if (explicit === "light" || explicit === "dark") return explicit;
-      return systemPrefersDark() ? "dark" : "light";
+      return explicit === "light" ? "light" : "dark";
     }
 
     if ((stored === "light" || stored === "dark") && document.documentElement.dataset) {

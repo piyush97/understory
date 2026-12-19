@@ -244,12 +244,17 @@ describe("rendered keyboard, contrast and motion", () => {
       await page.addScriptTag({ content: script });
       const toggle = page.locator("[data-theme-toggle]");
       expect(await toggle.isVisible()).toBe(true);
+      // Dark is the default theme regardless of the OS preference.
+      expect(await toggle.textContent()).toBe("Light");
+      expect(await toggle.getAttribute("aria-pressed")).toBe("true");
+      await toggle.click();
+      expect(await page.evaluate('document.documentElement.dataset.theme')).toBe("light");
+      expect(await page.evaluate('localStorage.getItem("understory:theme:v1")')).toBe("light");
       expect(await toggle.textContent()).toBe("Dark");
+      expect(await toggle.getAttribute("aria-pressed")).toBe("false");
       await toggle.click();
       expect(await page.evaluate('document.documentElement.dataset.theme')).toBe("dark");
       expect(await page.evaluate('localStorage.getItem("understory:theme:v1")')).toBe("dark");
-      expect(await toggle.textContent()).toBe("Light");
-      expect(await toggle.getAttribute("aria-pressed")).toBe("true");
       expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     } finally { await page.close(); }
   });
