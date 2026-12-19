@@ -1,4 +1,15 @@
-/* Understory — warm-cream editorial system (Inter + JetBrains Mono). */
+/* Understory — "Night Drive": absolute-black stage, white type, one gold accent.
+   Inspired by the Lamborghini system: darkness is the default, gold is scarce,
+   corners are sharp, depth comes from surface steps instead of shadows. */
+
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 400 700;
+  font-stretch: 62% 100%;
+  font-display: swap;
+  src: url("/assets/fonts/archivo-latin.woff2") format("woff2");
+}
 
 @font-face {
   font-family: "Inter";
@@ -24,46 +35,53 @@
   src: url("/assets/fonts/jetbrains-mono-latin.woff2") format("woff2");
 }
 
+/* Dark is the default theme. Light is an explicit opt-in via the toggle. */
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   --fs-label: 11px;
 
-  /* Surfaces */
-  --canvas: #f7f7f4;
-  --canvas-soft: #fafaf7;
-  --surface-card: #ffffff;
-  --surface-strong: #e6e5e0;
+  /* Surfaces: black floor, then Dark Iron and Charcoal steps */
+  --canvas: #000000;
+  --canvas-soft: #0e0e0e;
+  --surface-card: #141414;
+  --surface-strong: #202020;
 
   /* Hairlines */
-  --hairline: #e6e5e0;
-  --hairline-soft: #efeee8;
-  --hairline-strong: #cfcdc4;
+  --hairline: #262626;
+  --hairline-soft: #1a1a1a;
+  --hairline-strong: #494949;
 
-  /* Ink & Text */
-  --ink: #26251e;
-  --body: #5a5852;
-  --body-strong: #26251e;
-  --muted: #5e5b52;
-  --muted-soft: #66635a;
-  --disabled: #a09c92;
+  /* Ink & Text (achromatic, no tint) */
+  --ink: #ffffff;
+  --body: #d0d0d0;
+  --body-strong: #ffffff;
+  --muted: #a3a3a3;
+  --muted-soft: #969696;
+  --disabled: #5f5f5f;
 
-  /* Brand & Accent */
-  --primary: #f54e00;
-  --primary-active: #d04200;
-  --primary-ink: #b83900;
-  --on-primary: #ffffff;
+  /* Gold: the only accent */
+  --primary: #ffc000;
+  --primary-active: #917300;
+  --primary-ink: #ffce3e;
+  --on-primary: #000000;
+  --focus: #ffc000;
 
-  /* Timeline (AI pipeline & review stage pills only) */
-  --timeline-thinking: #dfa88f;
-  --timeline-grep: #9fc9a2;
-  --timeline-read: #9fbbe0;
-  --timeline-edit: #c0a8dd;
-  --timeline-done: #c08532;
+  /* Informational signal (pipeline "running" only) */
+  --signal: #29abe2;
+  --on-signal: #000000;
+
+  /* Pipeline & review stage pills */
+  --timeline-thinking: var(--hairline-strong);
+  --timeline-grep: var(--signal);
+  --timeline-read: var(--surface-strong);
+  --timeline-edit: var(--primary-ink);
+  --timeline-done: var(--primary);
 
   /* Semantic */
-  --semantic-success: #1f8a65;
-  --semantic-error: #cf2d56;
-  --selection: rgba(245, 78, 0, 0.16);
+  --semantic-success: #3ddc97;
+  --semantic-error: #ff5c5c;
+  --selection: rgba(255, 192, 0, 0.32);
+  --overlay: rgba(0, 0, 0, 0.72);
 
   /* Semantic aliases */
   --paper: var(--canvas);
@@ -75,73 +93,52 @@
   --rule: var(--hairline);
   --rule-strong: var(--hairline-strong);
   --redline: var(--primary-ink);
-  --redline-soft: #f2c0aa;
+  --redline-soft: #4d3a00;
 
   /* Typography & Radii */
+  --display: "Archivo", "Inter", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --sans: "Inter", system-ui, -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --rounded-xs: 4px;
-  --rounded-sm: 6px;
-  --rounded-md: 8px;
-  --rounded-lg: 12px;
-  --rounded-xl: 16px;
-  --rounded-pill: 9999px;
+  --rounded-xs: 2px;
+  --rounded-sm: 0;
+  --rounded-md: 0;
+  --rounded-lg: 0;
+  --rounded-xl: 0;
+  --rounded-pill: 0;
 
   --measure: 66ch;
   --page: 1200px;
   --gutter: 24px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --canvas: #161613;
-    --canvas-soft: #1d1c18;
-    --surface-card: #22211c;
-    --surface-strong: #2c2b24;
-    --hairline: #34332b;
-    --hairline-soft: #2a2923;
-    --hairline-strong: #4a483e;
-    --ink: #f3f2ec;
-    --body: #c9c6bc;
-    --body-strong: #f3f2ec;
-    --muted: #a6a296;
-    --muted-soft: #9e9a8e;
-    --disabled: #6f6c63;
-    --primary: #f54e00;
-    --primary-active: #ff641a;
-    --primary-ink: #ff7e42;
-    --on-primary: #ffffff;
-    --semantic-success: #34b387;
-    --semantic-error: #f05a7e;
-    --selection: rgba(245, 78, 0, 0.28);
-    --redline-soft: #6e371f;
-  }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --canvas: #161613;
-  --canvas-soft: #1d1c18;
-  --surface-card: #22211c;
-  --surface-strong: #2c2b24;
-  --hairline: #34332b;
-  --hairline-soft: #2a2923;
-  --hairline-strong: #4a483e;
-  --ink: #f3f2ec;
-  --body: #c9c6bc;
-  --body-strong: #f3f2ec;
-  --muted: #a6a296;
-  --muted-soft: #9e9a8e;
-  --disabled: #6f6c63;
-  --primary: #f54e00;
-  --primary-active: #ff641a;
-  --primary-ink: #ff7e42;
-  --on-primary: #ffffff;
-  --semantic-success: #34b387;
-  --semantic-error: #f05a7e;
-  --selection: rgba(245, 78, 0, 0.28);
-  --redline-soft: #6e371f;
+/* Light mode: Lamborghini "white-mode" sections. Gold stays a fill; gold text darkens. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f8f8f8;
+  --canvas-soft: #f0f0f0;
+  --surface-card: #ffffff;
+  --surface-strong: #e6e6e6;
+  --hairline: #e0e0e0;
+  --hairline-soft: #ebebeb;
+  --hairline-strong: #b4b4b4;
+  --ink: #000000;
+  --body: #494949;
+  --body-strong: #000000;
+  --muted: #5c5c5c;
+  --muted-soft: #666666;
+  --disabled: #969696;
+  --primary: #ffc000;
+  --primary-active: #917300;
+  --primary-ink: #6e5600;
+  --on-primary: #000000;
+  --focus: #000000;
+  --signal: #0a6f9c;
+  --on-signal: #ffffff;
+  --semantic-success: #1a7f52;
+  --semantic-error: #b3261e;
+  --selection: rgba(255, 192, 0, 0.45);
+  --overlay: rgba(0, 0, 0, 0.6);
+  --redline-soft: #ffe08a;
 }
 
 *,
@@ -189,7 +186,7 @@ a:hover {
 }
 
 :focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -330,11 +327,13 @@ code {
 }
 
 .brand__name {
-  font-family: var(--sans);
-  font-size: 18px;
+  font-family: var(--display);
+  font-size: 19px;
+  font-stretch: 75%;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--ink);
 }
 
@@ -351,9 +350,11 @@ code {
   align-items: center;
   min-height: 64px;
   padding: 0 12px;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   text-decoration: none;
   color: var(--muted);
   transition: color 140ms ease;
@@ -374,7 +375,7 @@ code {
   right: 12px;
   bottom: -1px;
   height: 2px;
-  background: var(--ink);
+  background: var(--primary);
 }
 
 .masthead__right {
@@ -548,11 +549,13 @@ code {
 }
 
 .page-head h1 {
-  font-family: var(--sans);
-  font-size: clamp(2.25rem, 4.5vw, 3.5rem);
-  font-weight: 400;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
+  font-family: var(--display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  font-size: clamp(2.75rem, 6vw, 4.5rem);
+  font-weight: 500;
+  line-height: 0.95;
+  letter-spacing: 0;
   color: var(--ink);
   text-wrap: balance;
 }
@@ -587,11 +590,13 @@ code {
 }
 
 .section-head h2 {
-  font-family: var(--sans);
-  font-size: 26px;
-  font-weight: 400;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  font-family: var(--display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
   color: var(--ink);
 }
 
@@ -637,15 +642,17 @@ code {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 40px;
-  padding: 10px 18px;
+  min-height: 44px;
+  padding: 12px 20px;
   border: 1px solid var(--hairline-strong);
   border-radius: var(--rounded-md);
-  background: var(--surface-card);
+  background: transparent;
   font-family: var(--sans);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
   line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   text-decoration: none;
   color: var(--ink);
   transition:
@@ -656,7 +663,7 @@ code {
 
 .button:hover {
   border-color: var(--ink);
-  background: var(--canvas-soft);
+  background: transparent;
   color: var(--ink);
   text-decoration: none;
 }
@@ -680,19 +687,19 @@ code {
 }
 
 .button--solid:hover {
-  background: var(--primary-active);
-  border-color: var(--primary-active);
-  color: var(--on-primary);
+  background: var(--body);
+  border-color: var(--body);
+  color: var(--canvas);
 }
 
 .button--quiet {
-  background: var(--surface-card);
+  background: transparent;
   border-color: var(--hairline-strong);
   color: var(--ink);
 }
 
 .button--quiet:hover {
-  background: var(--canvas-soft);
+  background: transparent;
   border-color: var(--ink);
   color: var(--ink);
 }
@@ -733,9 +740,9 @@ code {
 
 .button.save-button {
   min-height: 44px;
-  padding: 10px 16px;
+  padding: 12px 18px;
   border: 1px solid var(--hairline-strong);
-  background: var(--surface-card);
+  background: transparent;
   color: var(--ink);
 }
 
@@ -752,7 +759,7 @@ code {
   right: 0;
   z-index: 60;
   height: 2px;
-  background: var(--primary);
+  background: var(--ink);
   transform: scaleX(0);
   transform-origin: 0 50%;
   pointer-events: none;
@@ -775,12 +782,14 @@ html:not(.js) .js-only {
 }
 
 .index-intro h1 {
-  max-width: 16ch;
-  font-family: var(--sans);
-  font-size: clamp(2.4rem, 5vw, 4.25rem);
-  font-weight: 400;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
+  max-width: 13ch;
+  font-family: var(--display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  font-size: clamp(3rem, 8vw, 6rem);
+  font-weight: 500;
+  line-height: 0.92;
+  letter-spacing: 0;
   color: var(--ink);
   text-wrap: balance;
 }
@@ -835,10 +844,12 @@ html:not(.js) .js-only {
   padding: 8px 14px;
   border: 1px solid var(--hairline);
   border-radius: var(--rounded-pill);
-  background: var(--surface-card);
-  font-size: 13px;
-  font-weight: 500;
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 600;
   line-height: 1.2;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
   text-decoration: none;
   color: var(--body);
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
@@ -933,11 +944,13 @@ html:not(.js) .js-only {
 }
 
 .lead__headline {
-  font-family: var(--sans);
-  font-size: clamp(1.75rem, 2.8vw, 2.35rem);
-  font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  font-family: var(--display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  font-size: clamp(2rem, 3.4vw, 2.85rem);
+  font-weight: 500;
+  line-height: 0.98;
+  letter-spacing: 0;
   color: var(--ink);
 }
 
@@ -1180,37 +1193,39 @@ html:not(.js) .js-only {
 .status-tag__dot {
   width: 6px;
   height: 6px;
-  border-radius: 9999px;
   background: currentColor;
 }
 
 .status-tag--discovered,
 .status-tag--pending {
-  background: var(--timeline-thinking);
-  color: #26251e;
+  background: transparent;
+  border: 1px solid var(--hairline-strong);
+  color: var(--muted);
 }
 
 .status-tag--extracting,
 .status-tag--running {
-  background: var(--timeline-read);
-  color: #26251e;
+  background: var(--signal);
+  color: var(--on-signal);
 }
 
 .status-tag--generating,
 .status-tag--draft {
-  background: var(--timeline-edit);
-  color: #26251e;
+  background: var(--surface-strong);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink);
 }
 
 .status-tag--review,
 .status-tag--deferred {
-  background: var(--timeline-grep);
-  color: #26251e;
+  background: transparent;
+  border: 1px solid var(--primary);
+  color: var(--primary-ink);
 }
 
 .status-tag--published,
 .status-tag--active {
-  background: var(--timeline-done);
+  background: var(--primary);
   color: var(--on-primary);
 }
 
@@ -1220,9 +1235,9 @@ html:not(.js) .js-only {
 .status-tag--paused,
 .status-tag--trial,
 .status-tag--suspended {
-  background: var(--surface-strong);
+  background: transparent;
   color: var(--semantic-error);
-  border: 1px solid var(--hairline-strong);
+  border: 1px solid var(--semantic-error);
 }
 
 .bench-section {
@@ -1318,11 +1333,13 @@ html:not(.js) .js-only {
 }
 
 .article-head__title {
-  font-family: var(--sans);
-  font-size: clamp(2.1rem, 4.4vw, 3.35rem);
-  font-weight: 400;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
+  font-family: var(--display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  font-size: clamp(2.4rem, 5.2vw, 4.25rem);
+  font-weight: 500;
+  line-height: 0.96;
+  letter-spacing: 0;
   color: var(--ink);
   text-wrap: balance;
 }
@@ -1469,10 +1486,12 @@ html:not(.js) .js-only {
 }
 
 .summary-sheet__head h2 {
-  font-family: var(--sans);
-  font-size: 20px;
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-family: var(--display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   color: var(--ink);
 }
 
@@ -1518,10 +1537,12 @@ html:not(.js) .js-only {
   align-items: baseline;
   gap: 12px;
   margin-bottom: 16px;
-  font-family: var(--sans);
-  font-size: 26px;
-  font-weight: 400;
-  line-height: 1.25;
+  font-family: var(--display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.05;
   letter-spacing: -0.015em;
   color: var(--ink);
 }
@@ -1966,7 +1987,7 @@ html:not(.js) .js-only {
 }
 
 .diagram-dialog::backdrop {
-  background: rgba(22, 22, 19, 0.55);
+  background: var(--overlay);
 }
 
 .diagram-dialog__head {
@@ -2636,10 +2657,13 @@ textarea {
 
 .admin-head h1,
 .admin-review-head h1 {
-  font-family: var(--sans);
-  font-size: clamp(1.85rem, 3.5vw, 2.75rem);
-  font-weight: 400;
-  letter-spacing: -0.02em;
+  font-family: var(--display);
+  font-stretch: 75%;
+  text-transform: uppercase;
+  font-size: clamp(2.25rem, 4.5vw, 3.5rem);
+  font-weight: 500;
+  line-height: 0.96;
+  letter-spacing: 0;
   color: var(--ink);
 }
 

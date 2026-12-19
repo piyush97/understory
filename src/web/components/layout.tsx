@@ -58,9 +58,8 @@ export function Layout({
         <meta name="description" content={description} />
         <link rel="canonical" href={canonical} />
         <meta name="robots" content={noindex ? "noindex, nofollow" : "index, follow"} />
-        <meta name="color-scheme" content="light dark" />
-        <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#161613" media="(prefers-color-scheme: dark)" />
+        <meta name="color-scheme" content="dark light" />
+        <meta name="theme-color" content="#000000" />
         <meta property="og:type" content={ogType} />
         <meta property="og:site_name" content="Understory" />
         <meta property="og:title" content={title} />
@@ -81,6 +80,7 @@ export function Layout({
           <link rel="alternate" type="application/rss+xml" title={feed.title} href={feed.href} />
         ))}
         <link rel="alternate" type="text/plain" title="Understory for language models" href="/llms.txt" />
+        <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
         <link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
         <link rel="preload" href="/assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
         <link rel="stylesheet" href="/assets/styles.css" />
@@ -101,9 +101,9 @@ export function Layout({
             <a class="brand" href="/" aria-label="Understory home">
               <span class="brand__mark" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                  <rect x="2" y="3" width="16" height="3" rx="1.5" fill="currentColor" />
-                  <rect x="2" y="8.5" width="11" height="3" rx="1.5" fill="var(--primary)" />
-                  <rect x="2" y="14" width="16" height="3" rx="1.5" fill="currentColor" />
+                  <rect x="2" y="3" width="16" height="3" fill="currentColor" />
+                  <rect x="2" y="8.5" width="11" height="3" fill="var(--primary)" />
+                  <rect x="2" y="14" width="16" height="3" fill="currentColor" />
                 </svg>
               </span>
               <span class="brand__name">Understory</span>
@@ -161,9 +161,9 @@ export function Layout({
                 <a class="brand brand--footer" href="/">
                   <span class="brand__mark" aria-hidden="true">
                     <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                      <rect x="2" y="3" width="16" height="3" rx="1.5" fill="currentColor" />
-                      <rect x="2" y="8.5" width="11" height="3" rx="1.5" fill="var(--primary)" />
-                      <rect x="2" y="14" width="16" height="3" rx="1.5" fill="currentColor" />
+                      <rect x="2" y="3" width="16" height="3" fill="currentColor" />
+                      <rect x="2" y="8.5" width="11" height="3" fill="var(--primary)" />
+                      <rect x="2" y="14" width="16" height="3" fill="currentColor" />
                     </svg>
                   </span>
                   <span class="brand__name">Understory</span>
@@ -217,7 +217,7 @@ export function Layout({
                 Understory is an independent reading layer. Original articles belong to their
                 authors and publishers; every explainer links to the source it was built from.
               </p>
-              <p class="site-footer__stamp">Set in Inter and JetBrains Mono.</p>
+              <p class="site-footer__stamp">Set in Archivo, Inter and JetBrains Mono.</p>
             </div>
           </div>
         </footer>

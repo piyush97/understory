@@ -1,109 +1,122 @@
 ---
 name: Understory
-description: Warm-cream editorial system for deep-dive engineering explainers, with a matching warm-ink dark mode.
+description: "Night Drive" — an absolute-black editorial stage for engineering explainers. White type, one scarce gold accent, sharp corners, depth from surface steps. Inspired by the Lamborghini design system and adapted for long-form reading.
 colors:
-  primary: "#f54e00"
-  primary-active: "#d04200"
-  primary-ink: "#b83900"
-  on-primary: "#ffffff"
-  canvas: "#f7f7f4"
-  canvas-soft: "#fafaf7"
-  surface-card: "#ffffff"
-  surface-strong: "#e6e5e0"
-  hairline: "#e6e5e0"
-  hairline-soft: "#efeee8"
-  hairline-strong: "#cfcdc4"
-  ink: "#26251e"
-  body: "#5a5852"
-  body-strong: "#26251e"
-  muted: "#5e5b52"
-  muted-soft: "#66635a"
-  disabled: "#a09c92"
-  timeline-thinking: "#dfa88f"
-  timeline-grep: "#9fc9a2"
-  timeline-read: "#9fbbe0"
-  timeline-edit: "#c0a8dd"
-  timeline-done: "#c08532"
-  semantic-success: "#1f8a65"
-  semantic-error: "#cf2d56"
-  dark-canvas: "#161613"
-  dark-canvas-soft: "#1d1c18"
-  dark-surface-card: "#22211c"
-  dark-surface-strong: "#2c2b24"
-  dark-hairline: "#34332b"
-  dark-hairline-soft: "#2a2923"
-  dark-hairline-strong: "#4a483e"
-  dark-ink: "#f3f2ec"
-  dark-body: "#c9c6bc"
-  dark-muted: "#a6a296"
-  dark-muted-soft: "#9e9a8e"
-  dark-disabled: "#6f6c63"
-  dark-primary-active: "#ff641a"
-  dark-primary-ink: "#ff7e42"
-  dark-semantic-success: "#34b387"
-  dark-semantic-error: "#f05a7e"
+  primary: "#ffc000"
+  primary-active: "#917300"
+  primary-ink: "#ffce3e"
+  on-primary: "#000000"
+  focus: "#ffc000"
+  signal: "#29abe2"
+  on-signal: "#000000"
+  canvas: "#000000"
+  canvas-soft: "#0e0e0e"
+  surface-card: "#141414"
+  surface-strong: "#202020"
+  hairline: "#262626"
+  hairline-soft: "#1a1a1a"
+  hairline-strong: "#494949"
+  ink: "#ffffff"
+  body: "#d0d0d0"
+  body-strong: "#ffffff"
+  muted: "#a3a3a3"
+  muted-soft: "#969696"
+  disabled: "#5f5f5f"
+  semantic-success: "#3ddc97"
+  semantic-error: "#ff5c5c"
+  overlay: "rgba(0, 0, 0, 0.72)"
+  selection: "rgba(255, 192, 0, 0.32)"
+  light-canvas: "#f8f8f8"
+  light-canvas-soft: "#f0f0f0"
+  light-surface-card: "#ffffff"
+  light-surface-strong: "#e6e6e6"
+  light-hairline: "#e0e0e0"
+  light-hairline-soft: "#ebebeb"
+  light-hairline-strong: "#b4b4b4"
+  light-ink: "#000000"
+  light-body: "#494949"
+  light-muted: "#5c5c5c"
+  light-muted-soft: "#666666"
+  light-disabled: "#969696"
+  light-primary-ink: "#6e5600"
+  light-focus: "#000000"
+  light-signal: "#0a6f9c"
+  light-on-signal: "#ffffff"
+  light-semantic-success: "#1a7f52"
+  light-semantic-error: "#b3261e"
 typography:
   display:
-    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-    fontSize: "clamp(2.25rem, 4.5vw, 3.5rem)"
-    fontWeight: 400
-    lineHeight: 1.12
-    letterSpacing: "-0.03em"
+    fontFamily: "Archivo, Inter, system-ui, sans-serif"
+    fontSize: "clamp(3rem, 8vw, 6rem)"
+    fontWeight: 500
+    fontStretch: "75%"
+    lineHeight: 0.92
+    letterSpacing: "0em"
+    textTransform: "uppercase"
+  title-xl:
+    fontFamily: "Archivo, Inter, system-ui, sans-serif"
+    fontSize: "clamp(2.4rem, 5.2vw, 4.25rem)"
+    fontWeight: 500
+    fontStretch: "75%"
+    lineHeight: 0.96
+    letterSpacing: "0em"
+    textTransform: "uppercase"
   headline:
-    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-    fontSize: "clamp(1.625rem, 2.8vw, 2.25rem)"
-    fontWeight: 400
-    lineHeight: 1.2
-    letterSpacing: "-0.02em"
+    fontFamily: "Archivo, Inter, system-ui, sans-serif"
+    fontSize: "30px"
+    fontWeight: 500
+    fontStretch: "75%"
+    lineHeight: 1.05
+    letterSpacing: "0.01em"
+    textTransform: "uppercase"
   title:
-    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-    fontSize: "1.125rem"
-    fontWeight: 600
-    lineHeight: 1.35
+    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "19px"
+    fontWeight: 500
+    lineHeight: 1.3
     letterSpacing: "-0.015em"
   body:
-    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-    fontSize: "1rem"
+    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "16px"
     fontWeight: 400
     lineHeight: 1.6
     letterSpacing: "0em"
   body-sm:
-    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-    fontSize: "0.875rem"
+    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "0em"
+  button:
+    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "12.5px"
+    fontWeight: 600
+    lineHeight: 1
+    letterSpacing: "0.08em"
+    textTransform: "uppercase"
+  nav-link:
+    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "12px"
+    fontWeight: 500
+    lineHeight: 1.4
+    letterSpacing: "0.08em"
+    textTransform: "uppercase"
   label:
     fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
     fontSize: "11px"
     fontWeight: 500
     lineHeight: 1.4
     letterSpacing: "0.06em"
+    textTransform: "uppercase"
   code:
     fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: 1.55
     letterSpacing: "0em"
-  button:
-    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-    fontSize: "0.875rem"
-    fontWeight: 500
-    lineHeight: 1
-    letterSpacing: "0em"
-  nav-link:
-    fontFamily: "Inter, system-ui, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-    fontSize: "0.875rem"
-    fontWeight: 500
-    lineHeight: 1.4
-    letterSpacing: "0em"
 rounded:
-  xs: "4px"
-  sm: "6px"
-  md: "8px"
-  lg: "12px"
-  xl: "16px"
-  pill: "9999px"
+  none: "0"
+  xs: "2px"
 spacing:
   xxs: "4px"
   xs: "8px"
@@ -117,99 +130,49 @@ spacing:
 components:
   top-nav:
     backgroundColor: "{colors.canvas}"
-    textColor: "{colors.ink}"
+    textColor: "{colors.muted}"
+    activeIndicator: "{colors.primary}"
     typography: "{typography.nav-link}"
     height: "64px"
-    padding: "0 24px"
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
+    hoverBackground: "{colors.primary-active}"
     typography: "{typography.button}"
-    rounded: "{rounded.md}"
-    padding: "10px 18px"
-    height: "40px"
-  button-primary-active:
-    backgroundColor: "{colors.primary-active}"
-    textColor: "{colors.on-primary}"
-    typography: "{typography.button}"
-    rounded: "{rounded.md}"
-    padding: "10px 18px"
-    height: "40px"
-  button-secondary:
-    backgroundColor: "{colors.surface-card}"
+    rounded: "{rounded.none}"
+    padding: "12px 20px"
+    height: "44px"
+  button-ghost:
+    backgroundColor: "transparent"
+    borderColor: "{colors.hairline-strong}"
+    hoverBorderColor: "{colors.ink}"
     textColor: "{colors.ink}"
     typography: "{typography.button}"
-    rounded: "{rounded.md}"
-    padding: "10px 18px"
-    height: "40px"
-  badge-pill:
-    backgroundColor: "{colors.surface-card}"
-    textColor: "{colors.body}"
-    typography: "{typography.body-sm}"
-    rounded: "{rounded.pill}"
-    padding: "8px 14px"
+    rounded: "{rounded.none}"
+    padding: "12px 20px"
     height: "44px"
-  badge-pill-active:
+  button-solid:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.canvas}"
-    typography: "{typography.body-sm}"
-    rounded: "{rounded.pill}"
-    padding: "8px 14px"
+    hoverBackground: "{colors.body}"
+    typography: "{typography.button}"
+    rounded: "{rounded.none}"
+  topic-filter:
+    backgroundColor: "transparent"
+    borderColor: "{colors.hairline}"
+    activeBackground: "{colors.ink}"
+    activeText: "{colors.canvas}"
+    typography: "{typography.nav-link}"
+    rounded: "{rounded.none}"
     height: "44px"
-  feature-card:
+  card:
     backgroundColor: "{colors.surface-card}"
-    textColor: "{colors.ink}"
-    typography: "{typography.title}"
-    rounded: "{rounded.lg}"
+    borderColor: "{colors.hairline}"
+    rounded: "{rounded.none}"
     padding: "20px"
-  ide-pane:
-    backgroundColor: "{colors.canvas-soft}"
-    textColor: "{colors.body}"
-    typography: "{typography.code}"
-    rounded: "{rounded.md}"
-    padding: "16px"
-  code-block:
-    backgroundColor: "{colors.surface-card}"
-    textColor: "{colors.ink}"
-    typography: "{typography.code}"
-    rounded: "{rounded.lg}"
-    padding: "20px"
-  text-input:
-    backgroundColor: "{colors.surface-card}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    rounded: "{rounded.md}"
-    padding: "10px 14px"
-    height: "44px"
-  timeline-pill-thinking:
-    backgroundColor: "{colors.timeline-thinking}"
-    textColor: "{colors.ink}"
+  status-tag:
     typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-    padding: "4px 10px"
-  timeline-pill-grep:
-    backgroundColor: "{colors.timeline-grep}"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-    padding: "4px 10px"
-  timeline-pill-read:
-    backgroundColor: "{colors.timeline-read}"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-    padding: "4px 10px"
-  timeline-pill-edit:
-    backgroundColor: "{colors.timeline-edit}"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-    padding: "4px 10px"
-  timeline-pill-done:
-    backgroundColor: "{colors.timeline-done}"
-    textColor: "{colors.on-primary}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.none}"
     padding: "4px 10px"
 ---
 
@@ -217,142 +180,107 @@ components:
 
 ## Overview
 
-**Creative North Star: "Editorial Calm Over IDE-Darkness"**
+**Creative North Star: "Night Drive."** Understory reads like a motorsport programme printed on black: the page is a dark stage, every headline is stamped in condensed capitals, and a single gold accent marks the one action that matters on each screen. The look is borrowed from the Lamborghini design system (see the reference notes at the end) and adapted for a reading product: the shouting stops at the headings, and the prose underneath stays calm, mixed-case, and long-form friendly.
 
-Understory is a calm engineering-explainer publication that reads like an editorial magazine paired with clean IDE diagram panes. In light mode, a warm cream canvas holds warm near-black ink, pure white hairline-bordered cards, and light code blocks. A matching warm-ink dark mode pairs deep charcoal-olive surfaces with warm off-white ink while preserving the same hairline hierarchy and typographic restraint.
+Every page, menu, table of contents, and theme works without client-side JavaScript. JavaScript only enhances optional actions: theme toggle (`[data-theme-toggle]`, persisted to `understory:theme:v1`), bookmarks, and copy-link.
 
-Every page, navigation menu, table of contents, and theme-aware layout works without client-side JavaScript. JavaScript enhances only optional interactions such as theme toggling (`[data-theme-toggle]` persisted to `understory:theme:v1`), bookmarking, and copy-link actions.
-
-**Key Characteristics:**
-- Warm cream canvas in light mode (`#f7f7f4`) with warm near-black ink (`#26251e`), paired with a warm-ink dark mode (`#161613` / `#f3f2ec`).
-- Single primary CTA color: Cursor Orange (`#f54e00`), reserved scarcely for primary CTAs and the brand mark.
-- Display headings stay at weight `400` with negative letter-spacing — magazine voice, never bold.
-- Hairline-only depth (`1px` borders and subtle surface contrast) with zero drop shadows.
-- Self-hosted Inter for display and running prose, paired with JetBrains Mono for code blocks, diagram labels, and metadata.
-- Five pastel AI-timeline pills scoped strictly to pipeline and editorial review stage indicators.
+**Key characteristics:**
+- Absolute black (`#000000`) is the default canvas for every visitor. Light mode is an explicit opt-in through the toggle, not an OS default.
+- Gold (`#ffc000`) is the only accent. It fills the primary CTA, marks the active nav item, the brand mark's middle bar, focus rings, and published status. Nothing else.
+- Display headings are Archivo at 75% width, uppercase, weight 500, with tight line-heights (0.92–1.05).
+- Running prose, card titles, and dense index items stay in mixed-case Inter for reading speed.
+- Every corner is sharp: radius `0` on buttons, cards, chips, panels, and diagram nodes. `2px` only on micro badges and diagram edge labels.
+- Depth comes from stepping surfaces (`#000000` → `#0e0e0e` → `#141414` → `#202020`) and 1px hairlines. No drop shadows.
+- Neutrals are pure achromatic grays, never tinted.
 
 ## Colors
 
-The palette balances warm neutral paper tones against a single scarce orange accent, with calibrated text tokens that maintain WCAG AA (`>= 4.5:1`) contrast across every surface in both light and dark themes.
+### Accent
+- **Gold** (`{colors.primary}`): Primary CTA fill with black text (12.8:1), active nav underline, brand mark bar, focus ring in dark mode, published status fill.
+- **Dark Gold** (`{colors.primary-active}`): Hover and pressed state for gold buttons (black text, 4.7:1).
+- **Gold Text** (`{colors.primary-ink}` / `{colors.light-primary-ink}`): Inline accents and link hover. On light surfaces gold text darkens to `#6e5600` (6.4:1) because `#ffc000` text on white fails contrast.
+- **Signal Cyan** (`{colors.signal}`): Informational only — the "running/extracting" pipeline state. Never decorative, never a CTA.
 
-### Primary
-- **Cursor Orange** (`{colors.primary}`): Reserved for primary CTA fills (`Read explainer`, `Read original`, `Search`, `Approve and publish`, `Open the desk`, `Back to the index`), focus outlines, and the geometric brand mark accent.
-- **Cursor Orange Active** (`{colors.primary-active}` / `{colors.dark-primary-active}`): Hover and active press state for primary CTA buttons.
-- **Primary Ink (AA)** (`{colors.primary-ink}` / `{colors.dark-primary-ink}`): Accessible orange text token calibrated for small text and inline accents on cream, card, and strong-pill surfaces.
-- **On Primary** (`{colors.on-primary}`): Crisp white text on filled primary CTA buttons and `done` timeline pills.
+### Surfaces (dark, default)
+| Level | Token | Value | Use |
+|---|---|---|---|
+| Abyss | `canvas` | `#000000` | Page floor, header, footer |
+| Iron | `canvas-soft` | `#0e0e0e` | Recessed panes, table headers, diagram panes |
+| Charcoal | `surface-card` | `#141414` | Cards, panels, code blocks, inputs |
+| Graphite | `surface-strong` | `#202020` | Count chips, draft status, subtle tags |
 
-### Neutral
-- **Warm Cream Canvas** (`{colors.canvas}`): Default page floor — never pure white.
-- **IDE Pane Soft** (`{colors.canvas-soft}`): Recessed soft-cream background inside diagram panes, secondary callouts, and table headers.
-- **Card Surface** (`{colors.surface-card}`): Pure white card, code-block, and form-field surface creating gentle separation from the cream canvas.
-- **Strong Pill Surface** (`{colors.surface-strong}`): Subtle warm-stone surface for secondary pills and count chips.
-- **Hairline / Soft / Strong** (`{colors.hairline}`, `{colors.hairline-soft}`, `{colors.hairline-strong}`): `1px` structural borders, inner dividers, and interactive button outlines.
-- **Ink / Body / Muted** (`{colors.ink}`, `{colors.body}`, `{colors.muted}`, `{colors.muted-soft}`, `{colors.disabled}`): Warm near-black headings, readable body copy, and WCAG AA–calibrated metadata text.
+### Text
+White (`ink`, 21:1) for headings, `#d0d0d0` (`body`, 13.6:1) for prose, `#a3a3a3` (`muted`, ≥6.5:1 on every surface) for metadata. Lamborghini's `#7d7d7d` body gray is deliberately not used for prose: at 4.5:1 on charcoal it is too dim for long reading.
 
-### Dark Mode
-- **Warm-Ink Surfaces** (`{colors.dark-canvas}`, `{colors.dark-canvas-soft}`, `{colors.dark-surface-card}`, `{colors.dark-surface-strong}`): Deep warm charcoal-olive surfaces activated via `prefers-color-scheme: dark` (unless overridden) or `:root[data-theme="dark"]`.
-- **Warm Off-White Ink & Hairlines** (`{colors.dark-ink}`, `{colors.dark-body}`, `{colors.dark-muted}`, `{colors.dark-muted-soft}`, `{colors.dark-hairline}`): High-contrast warm neutrals that preserve the paper-and-ink warmth without cold blue-black glare.
-
-### Timeline (Pipeline & Review Stages Only)
-- **Thinking / Queued** (`{colors.timeline-thinking}`): Peach pill for `pending` / `queued` / `draft` stages.
-- **Grep / Running** (`{colors.timeline-grep}`): Mint pill for `running` / active pipeline stages.
-- **Read / Deferred** (`{colors.timeline-read}`): Pastel-blue pill for `deferred` / `in-review` stages.
-- **Edit / Needs Review** (`{colors.timeline-edit}`): Lavender pill for `needs_review` / `editing` stages.
-- **Done / Published** (`{colors.timeline-done}`): Warm gold pill with `{colors.on-primary}` text for `published` / `done` stages.
+### Light mode
+The Lamborghini "white-mode section" palette: `#f8f8f8` floor, white cards, `#e6e6e6` strong surface, black ink, `#494949` body. Gold remains a fill (black text on gold works in both themes); gold text switches to `#6e5600`; focus ring switches to black.
 
 ### Semantic
-- **Semantic Success** (`{colors.semantic-success}` / `{colors.dark-semantic-success}`): Confirmation and passing-gate indicators.
-- **Semantic Error** (`{colors.semantic-error}` / `{colors.dark-semantic-error}`): Validation errors, failed pipeline jobs, and withdrawal notices.
+Success `#3ddc97` / `#1a7f52`, error `#ff5c5c` / `#b3261e`. Errors render as outlined tags, not filled blocks.
 
-**The Scarce Orange Rule.** Cursor Orange (`{colors.primary}`) appears only on the brand mark, focus rings, and primary page CTAs. Never introduce a secondary brand action color or tint large surfaces orange.
+**The Scarce Gold Rule.** If two gold elements compete on one screen, one of them is wrong. Never tint large surfaces gold, never use gold for decoration, never add a second accent hue.
 
 ## Typography
 
-**Display & Body Font:** Self-hosted `Inter` (`inter-latin.woff2` and `inter-latin-italic.woff2`, variable weights `100–900`).
-**Label & Code Font:** Self-hosted `JetBrains Mono` (`jetbrains-mono-latin.woff2`, variable weights `100–800`).
-
-**Character:** Calm editorial restraint. Display headlines avoid heavy bold weights, relying on generous size, weight `400`, and tight negative tracking while JetBrains Mono anchors every technical label, citation, code snippet, and SVG diagram node.
+- **Display:** self-hosted Archivo (`archivo-latin.woff2`, Latin subset, width 62–100%, weight 400–700), used at `font-stretch: 75%`, uppercase, weight 500. Stands in for LamboType's compressed neo-grotesk voice.
+- **Text:** self-hosted Inter for prose, titles in the index, buttons, and navigation.
+- **Labels & code:** self-hosted JetBrains Mono for metadata, citations, code, and diagram node IDs.
 
 ### Hierarchy
-- **Display** (`{typography.display}`): Hero and article page titles (`400` weight, tight negative tracking `-0.03em`).
-- **Headline** (`{typography.headline}`): Section headings (`400` weight, `-0.02em` tracking).
-- **Title** (`{typography.title}`): Feed card titles and panel headings (`600` weight, `-0.015em` tracking).
-- **Body** (`{typography.body}` / `{typography.body-sm}`): Teaching-document prose constrained to a `66ch` measure at `1.6` line height, plus `14px` UI/footer copy.
-- **Label** (`{typography.label}`): Uppercase `11px` JetBrains Mono metadata, section kickers, and pipeline timeline pills.
-- **Code** (`{typography.code}`): `13px` JetBrains Mono on inline code, code blocks, record grids, and diagram labels.
+- **Display** (`{typography.display}`): Home hero only. Max 6rem.
+- **Title XL** (`{typography.title-xl}`): Article titles and page heads (Topics, Sources, About, Search).
+- **Headline** (`{typography.headline}`): Section headings, lead-story headline, TL;DR head.
+- **Title** (`{typography.title}`): Feed item headlines and related cards — mixed case so the dense index stays scannable.
+- **Body** (`{typography.body}`): Prose at a 66ch measure, 1.6 line-height.
+- **Button / Nav** (`{typography.button}`, `{typography.nav-link}`): Uppercase, tracked +0.08em.
+- **Label** (`{typography.label}`): Uppercase 11px mono metadata and status tags.
 
-**The Editorial Display Rule.** Display headlines and section headings remain at weight `400` with negative letter-spacing; never set display headings to bold weights (`700+`).
+**The Upright Voice Rule.** Uppercase for display, navigation, buttons, and labels; mixed case for anything a reader reads as a sentence. Never set display headings in italic.
 
 ## Layout
 
-Content sits inside a `1200px` max-width container with `24px` horizontal gutters (`16px` on compact mobile), `80px` vertical section rhythm where appropriate, and `16px–24px` gaps between sibling cards. Article prose holds a `66ch` reading measure alongside a sticky table-of-contents rail on desktop (`>= 960px`) and a zero-JS `<details>` table-of-contents drawer on smaller screens.
+`1200px` content container, `24px` gutters (`16px` under 480px), `80px` section rhythm. Articles keep a `66ch` measure with a sticky contents rail on desktop (`≥960px`) and a zero-JS `<details>` drawer below. Breakpoints: 1080, 960, 768 (nav collapses to the `<details>` menu), 640, 480.
 
-### Responsive Breakpoints & Touch Targets
-- **Breakpoints:** `1080px` (compact desktop grids), `960px` (single-column article layout, mobile TOC), `768px` (top-nav collapses to zero-JS `<details>` mobile drawer), `640px` (1-up card grids and stacked meta rows), and `480px` (compact mobile feed card toplines and tighter gutters).
-- **Touch Targets:** Topic filter pills and bookmark buttons maintain a `44px` minimum height; primary and secondary CTA buttons maintain `40px` minimum height.
-- **Compact Diagrams:** Inline compact diagram plates enforce a `680px` minimum SVG width inside a horizontally scrollable IDE pane with a `Scroll →` hint so node labels stay legible on `390px` viewports.
+Darkness is the whitespace: separate sections with generous black space and hairlines, not with boxes inside boxes.
 
 ## Elevation & Depth
 
-Understory uses **hairline-only depth**. Drop shadows are forbidden across cards, buttons, navigation bars, and modals. Hierarchy comes strictly from `1px` hairline borders and subtle tonal contrast between the warm cream canvas, soft IDE panes, and pure white card surfaces (or their warm-ink dark-mode equivalents).
-
-| Level | Light Surface | Dark Surface | Use |
-|---|---|---|---|
-| Flat (canvas) | `{colors.canvas}` | `{colors.dark-canvas}` | Page floor, header, footer |
-| IDE pane | `{colors.canvas-soft}` | `{colors.dark-canvas-soft}` | Diagram panes, secondary callouts, table headers |
-| Card | `{colors.surface-card}` | `{colors.dark-surface-card}` | Feed cards, code blocks, form inputs, admin panels |
-| Strong surface | `{colors.surface-strong}` | `{colors.dark-surface-strong}` | Count badges, subtle tags |
-
-**The Hairline Depth Rule.** Never add `box-shadow` for elevation. Separate layers using `1px` `{colors.hairline}` borders and canvas-vs-card contrast alone.
+Surface stepping plus 1px hairlines (`#262626`, strong `#494949`). No `box-shadow` anywhere. Modals and the diagram dialog dim the page with `{colors.overlay}`.
 
 ## Shapes
 
-Every interactive control and container uses clean, compact radii aligned to a developer editorial dialect:
-- **Inline tags & micro badges:** `{rounded.xs}` (`4px`)
-- **Nav pills, diagram edge labels, compact controls:** `{rounded.sm}` (`6px`)
-- **Buttons, form inputs, SVG diagram node boxes (`rx="8"`), inner IDE panes:** `{rounded.md}` (`8px`)
-- **Cards, diagram plates, code blocks, admin panels:** `{rounded.lg}` (`12px`)
-- **Topic filter pills & pipeline timeline pills:** `{rounded.pill}` (`9999px`)
+- `0` — buttons, cards, chips, panels, inputs, code blocks, diagram node boxes (`rx="0"`).
+- `2px` — micro badges, search highlight marks, diagram edge-label pills (`rx="2"`).
+- No pills, no circles in UI chrome. The brand mark is three square-ended bars.
 
 ## Components
 
-### Top Navigation
-A single-row `64px` sticky/top bar on `{colors.canvas}` with a `1px` bottom `{colors.hairline}`: geometric Understory SVG mark and Inter wordmark on the left, all 6 primary navigation links (`Index`, `Topics`, `Sources`, `Bookmarks`, `About`, `Search`) centered, and the `Dark`/`Light` theme toggle plus zero-JS `<details>` mobile drawer on the right.
-
-### Buttons
-- **Primary (`{components.button-primary}`):** Scarce Cursor Orange fill (`{colors.primary}`), `{colors.on-primary}` text, `8px` radius, `40px` min-height, used for primary actions (`Read explainer`, `Read original`, `Search`, `Approve and publish`, `Open the desk`, `Back to the index`).
-- **Secondary (`{components.button-secondary}`):** `{colors.surface-card}` background with `1px` `{colors.hairline-strong}` border and `{colors.ink}` text; shifts border to `{colors.ink}` on hover.
-
-### Topic Filter Pills & Badges
-Rounded `{rounded.pill}` chips with `44px` minimum height on `{colors.surface-card}` and `1px` `{colors.hairline}` borders. Active topic filters invert to `{colors.ink}` background with `{colors.canvas}` text for clear contrast in both light and dark modes.
-
-### Hairline Cards
-Pure `{colors.surface-card}` containers with `12px` radius, `1px` `{colors.hairline}` border, and `20px–24px` internal padding. Feed cards wrap toplines cleanly on narrow viewports so metadata never collides.
-
-### Diagram Plates & IDE Panes
-Diagram plates frame technical SVG figures inside a `{colors.surface-card}` shell with `12px` radius and `1px` `{colors.hairline}` border, embedding a `{colors.canvas-soft}` IDE pane (`8px` radius) where SVG nodes use `rx="8"` and edge labels use `rx="6"`.
-
-### Light Code Blocks
-Code blocks render on `{colors.surface-card}` (and `{colors.dark-surface-card}` in dark mode) with `1px` `{colors.hairline}` borders, `12px` radius, `20px` padding, and `13px` JetBrains Mono — replacing heavy dark blocks in light mode to preserve editorial calm.
-
-### Pipeline Timeline Pills
-Five pastel pills (`{components.timeline-pill-thinking}`, `grep`, `read`, `edit`, `done`) set in uppercase `11px` JetBrains Mono with `9999px` radius. Scoped exclusively to pipeline job states and article review statuses in feed metadata and the admin desk.
-
-### Editorial Footer
-A clean multi-column footer on `{colors.canvas}` separated by a `1px` `{colors.hairline}` top rule, presenting brand context, index navigation, feeds/agent links (`feed.xml`, `sitemap.xml`, `llms.txt`, `llms-full.txt`), and self-hosted font credits (`Set in Inter and JetBrains Mono.`).
+- **Top nav:** black bar, uppercase tracked links in `muted`, white on hover, active link carries a 2px gold underline. Brand wordmark in condensed uppercase Archivo.
+- **Primary button:** gold block, black uppercase label, hover to dark gold. One per screen region.
+- **Ghost button:** transparent, `hairline-strong` border, white label; border turns white on hover. Used for Save, Copy link, secondary actions.
+- **Solid button:** white block, black label; hover to `#d0d0d0`.
+- **Topic filters:** sharp 44px-tall rectangles with uppercase tracked labels; active filter inverts to white with black text.
+- **Cards and panels:** charcoal surface, 1px hairline, no radius, no shadow.
+- **Status tags (pipeline and review only):** pending = outlined gray; running = cyan fill; draft = graphite fill; review/deferred = gold outline; published/active = gold fill; failed/rejected/paused = red outline.
+- **Reading progress:** a thin white horizon line at the top of the viewport.
+- **Diagrams:** sharp node boxes on charcoal, hairline edges, white arrowheads, gold-text citation markers.
 
 ## Do's and Don'ts
 
-### Do:
-- **Do** reserve Cursor Orange (`#f54e00`) for primary CTAs, focus rings, and the brand mark.
-- **Do** keep display weight at `400` with negative letter-spacing.
-- **Do** use warm cream (`#f7f7f4`) as the light-mode page floor and warm-ink (`#161613`) in dark mode.
-- **Do** render code surfaces, technical IDs, and diagram labels in JetBrains Mono.
-- **Do** scope timeline pastels strictly to pipeline and editorial review stage pills.
+### Do
+- Default to black. Let empty black space separate sections.
+- Keep gold to the primary CTA, active nav, brand mark, focus, and published state.
+- Set display headings in condensed uppercase Archivo at weight 500.
+- Keep prose mixed case, `#d0d0d0` on black, 66ch measure.
+- Keep every interaction colour-only: border, background, or text colour shifts. No scale or translate on hover.
 
-### Don't:
-- **Don't** introduce a secondary brand action color.
-- **Don't** set display headlines at bold weights (`700+`).
-- **Don't** add drop shadows to cards, buttons, or panels.
-- **Don't** use timeline pastels on non-pipeline UI.
-- **Don't** break zero-JS navigation, mobile `<details>` drawers, or `44px` minimum touch targets on filter pills and save buttons.
+### Don't
+- Don't add a second accent colour or use cyan outside the pipeline "running" state.
+- Don't round corners, add pills, or add shadows.
+- Don't set body text in uppercase or in the `#7d7d7d` gray.
+- Don't use gold as text on light surfaces; use `{colors.light-primary-ink}`.
+- Don't break zero-JS navigation, the `<details>` drawers, or 44px touch targets.
+
+## Reference
+
+Adapted from a Lamborghini design-system study (true black canvas, `#FFC000` gold as the sole accent, zero-radius controls, uppercase compressed display type, surface-step depth). Deliberate departures for a reading product: no full-viewport video heroes, lighter body gray for long prose, mixed-case index titles, Archivo instead of the proprietary LamboType, and an opt-in light mode.

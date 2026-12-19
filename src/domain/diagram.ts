@@ -184,7 +184,7 @@ function renderNode(
   const detailY = pos.y + 25 + labelLines.length * 16 + 4;
 
   return `<g class="dg-node" data-node="${escapeXml(node.id)}" data-rank="${pos.rank}">
-  <rect x="${pos.x}" y="${pos.y}" width="${pos.w}" height="${pos.h}" rx="8" class="dg-node-box"></rect>
+  <rect x="${pos.x}" y="${pos.y}" width="${pos.w}" height="${pos.h}" rx="0" class="dg-node-box"></rect>
   <path d="M ${pos.x} ${pos.y + pos.h - 18} H ${pos.x + pos.w}" class="dg-node-rule"></path>
   <text class="dg-node-label" x="${pos.x + 12}" y="${pos.y + 25}">${label}</text>
   ${detail ? `<text class="dg-node-detail" x="${pos.x + 12}" y="${detailY}">${detail}</text>` : ""}
@@ -319,7 +319,7 @@ function renderEdgeLabelPill(
     ? `<a href="#source-${escapeXml(edge.cite)}" class="dg-cite-link" aria-label="Source ${escapeXml(edge.cite)}"><text class="dg-edge-cite" x="${round(centerX)}" y="${round(citeY)}" text-anchor="middle">${escapeXml(edge.cite)}</text></a>`
     : "";
 
-  return `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="6" class="dg-edge-pill"></rect>${labelEl}${citeEl}`;
+  return `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="2" class="dg-edge-pill"></rect>${labelEl}${citeEl}`;
 }
 
 function boxesOverlap(a: Box, b: Box): boolean {
@@ -359,7 +359,7 @@ function renderSequence(
         )
         .join("");
       return `<g class="dg-actor">
-  <rect x="${round(actor.x - actorWidth / 2)}" y="${actor.y}" width="${actorWidth}" height="${actorHeight}" rx="8" class="dg-node-box"></rect>
+  <rect x="${round(actor.x - actorWidth / 2)}" y="${actor.y}" width="${actorWidth}" height="${actorHeight}" rx="0" class="dg-node-box"></rect>
   <text class="dg-actor-label" x="${round(actor.x)}" y="${startY}" text-anchor="middle">${tspans}</text>
   <line x1="${round(actor.x)}" y1="${actor.y + actorHeight}" x2="${round(actor.x)}" y2="${height - 18}" class="dg-life-line"></line>
 </g>`;
@@ -380,7 +380,7 @@ function renderSequence(
       const pillW = Math.max(36, Math.ceil(labelText.length * 6.4 + 14));
       const pillH = labelText ? 18 : 0;
       const pill = labelText
-        ? `<rect x="${round(labelX - pillW / 2)}" y="${round(y - 21)}" width="${pillW}" height="${pillH}" rx="6" class="dg-edge-pill"></rect>`
+        ? `<rect x="${round(labelX - pillW / 2)}" y="${round(y - 21)}" width="${pillW}" height="${pillH}" rx="2" class="dg-edge-pill"></rect>`
         : "";
       return `<g class="dg-message">
   <line x1="${round(x1)}" y1="${y}" x2="${round(x2)}" y2="${y}" class="dg-edge-line" marker-end="url(#${ids.markerId})"></line>

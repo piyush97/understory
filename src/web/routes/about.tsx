@@ -202,9 +202,10 @@ export function renderAbout(c: Context<AppEnv>) {
                 </a>
                 , a public index run by Peter Cooper. The original authors and publishers own
                 their work. Type is set in{" "}
-                <a href="/assets/fonts/OFL-Inter.txt">Inter</a> and{" "}
-                <a href="/assets/fonts/OFL-JetBrains-Mono.txt">JetBrains Mono</a>, both under
-                the SIL Open Font License.
+                <a href="/assets/fonts/OFL-Archivo.txt">Archivo</a>,{" "}
+                <a href="/assets/fonts/OFL-Inter.txt">Inter</a>, and{" "}
+                <a href="/assets/fonts/OFL-JetBrains-Mono.txt">JetBrains Mono</a>, all under the
+                SIL Open Font License.
               </p>
               <p>
                 Understory's code is MIT-licensed. Its original explainer prose and diagrams are
