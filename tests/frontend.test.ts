@@ -90,7 +90,7 @@ describe("bookmark persistence feedback", () => {
     document.querySelector("[data-remove]")!.dispatchEvent(new window.Event("click"));
     expect(document.querySelectorAll("[data-bookmarks-list] article")).toHaveLength(1);
     expect(document.querySelector('[role="status"]')?.textContent).toMatch(/could not remove/i);
-    expect(document.querySelector("[data-bookmarks-count]")?.textContent).toBe("1 saved sheet");
+    expect(document.querySelector("[data-bookmarks-count]")?.textContent).toBe("1 saved explainer");
   });
 
   it("successful retry updates all buttons and clears the error without success announcements", () => {

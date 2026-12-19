@@ -67,7 +67,7 @@ export function FeedItem({ article, index, pending = false, snippet = null }: Fe
           {article.readingMinutes ? (
             <>
               <span class="sep">/</span>
-              <span>{plural(article.readingMinutes, "minute")} read</span>
+              <span>{article.readingMinutes} min read</span>
             </>
           ) : null}
           {pending ? null : (

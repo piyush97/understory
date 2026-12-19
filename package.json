@@ -27,6 +27,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run test",
+    "lint:docs": "vale README.md docs",
     "build": "npm run typecheck && wrangler deploy --dry-run --config wrangler.jsonc --outdir .tmp/build/web && wrangler deploy --dry-run --config wrangler.pipeline.jsonc --outdir .tmp/build/pipeline",
     "deploy:web": "wrangler deploy --config wrangler.jsonc",
     "deploy:pipeline": "wrangler deploy --config wrangler.pipeline.jsonc",

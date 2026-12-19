@@ -134,7 +134,7 @@ function ArticleHeader({
             {article.sourceName}
           </a>
         </span>
-        {article.author ? (
+        {article.author && article.author.trim().toLowerCase() !== article.sourceName.trim().toLowerCase() ? (
           <>
             <span class="sep">/</span>
             <span>{article.author}</span>
@@ -143,7 +143,7 @@ function ArticleHeader({
         <span class="sep">/</span>
         <span>{formatDate(article.publishedAt)}</span>
         <span class="sep">/</span>
-        <span>{plural(explanation.readingMinutes, "minute")} read</span>
+        <span>{explanation.readingMinutes} min read</span>
       </div>
 
       <div class="article-actions">
@@ -433,7 +433,7 @@ function SheetRecord({
   return (
     <section class="sheet-record" id="sheet-record" aria-labelledby="record-title">
       <div class="section-head">
-        <h2 id="record-title">Sheet record</h2>
+        <h2 id="record-title">Revision record</h2>
         <span class="section-head__meta">Immutable copy</span>
       </div>
       <dl class="record-grid">
@@ -503,7 +503,7 @@ function ArticleFooter({
       {adjacent.newer ? (
         <a class="article-footer-nav__item" href={`/articles/${adjacent.newer.slug}`}>
           <span class="field-label">
-            <IconArrowLeft size={12} /> Newer sheet
+            <IconArrowLeft size={12} /> Newer explainer
           </span>
           <span>{adjacent.newer.contextHeadline ?? adjacent.newer.originalTitle}</span>
         </a>
@@ -513,7 +513,7 @@ function ArticleFooter({
       {adjacent.older ? (
         <a class="article-footer-nav__item article-footer-nav__item--right" href={`/articles/${adjacent.older.slug}`}>
           <span class="field-label">
-            Older sheet <IconArrowRight size={12} />
+            Older explainer <IconArrowRight size={12} />
           </span>
           <span>{adjacent.older.contextHeadline ?? adjacent.older.originalTitle}</span>
         </a>
@@ -535,7 +535,7 @@ function SheetRail({
     <aside class="sheet-rail" aria-label="Article details">
       <div class="sheet-card">
         <div class="sheet-card__head">
-          <span class="field-label">Sheet</span>
+          <span class="field-label">Revision</span>
           <span class="mono">{article.revisionId.slice(-10)}</span>
         </div>
         <dl class="sheet-fields">
@@ -560,8 +560,8 @@ function SheetRail({
             <dd>{formatDate(article.publishedAt)}</dd>
           </div>
           <div>
-            <dt>Explained</dt>
-            <dd>{plural(explanation.readingMinutes, "minute")} read</dd>
+            <dt>Reading time</dt>
+            <dd>{explanation.readingMinutes} min</dd>
           </div>
           <div>
             <dt>Diagram</dt>
@@ -588,7 +588,7 @@ function RelatedStrip({ articles }: { articles: ArticleWithSource[] }) {
     <section class="related-strip" aria-labelledby="related-title">
       <div class="section-head">
         <h2 id="related-title">Nearby</h2>
-        <span class="section-head__meta">Other sheets</span>
+        <span class="section-head__meta">Other explainers</span>
       </div>
       <div class="related-grid">
         {articles.map((article) => (

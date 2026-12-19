@@ -26,8 +26,8 @@ export async function renderNotFound(c: Context<AppEnv>) {
   c.status(404);
   return c.render(
     <Layout
-      title="Sheet not found"
-      description="This explainer is not in the current edition."
+      title="Page not found"
+      description="No page exists at this address."
       path="/404"
       site={site}
       siteUrl={c.env.SITE_URL}
@@ -35,12 +35,12 @@ export async function renderNotFound(c: Context<AppEnv>) {
     >
       <div class="error-page">
         <p class="error-page__code" aria-hidden="true">
-          404 / No sheet
+          404 / Not found
         </p>
-        <h1>That explainer is not on this desk.</h1>
+        <h1>This page does not exist.</h1>
         <p>
-          The link may be old, or the revision may have been withdrawn. The index is the best
-          place to pick up the trail.
+          The link may be old, or the explainer may have been withdrawn. The index lists
+          everything currently published.
         </p>
         <a class="button button--primary" href="/">
           <IconArrowLeft size={14} /> Back to the index
@@ -55,7 +55,7 @@ export async function renderError(c: Context<AppEnv>) {
   c.status(500);
   return c.render(
     <Layout
-      title="The sheet jammed"
+      title="Page error"
       description="Understory could not render this page."
       path="/500"
       site={site}
@@ -64,12 +64,12 @@ export async function renderError(c: Context<AppEnv>) {
     >
       <div class="error-page">
         <p class="error-page__code" aria-hidden="true">
-          500 / Sheet jam
+          500 / Server error
         </p>
-        <h1>The drawing did not finish.</h1>
+        <h1>This page failed to render.</h1>
         <p>
-          Something failed while rendering this page. The reading is still on the original
-          publisher, and the index is still available.
+          Something failed while rendering this page. The original article is still on the
+          publisher's site, and the index is still available.
         </p>
         <a class="button button--primary" href="/">
           <IconArrowLeft size={14} /> Back to the index

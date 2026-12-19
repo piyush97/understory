@@ -1,0 +1,19 @@
+extends: existence
+message: "'%s' is LLM filler. Say the specific thing the code does."
+link: https://github.com/piyush97/understory/blob/main/DESIGN.md
+level: error
+ignorecase: true
+tokens:
+  - 'comprehensive(?:ly)?'
+  - 'seamless(?:ly)?'
+  - 'robust(?:ness)?'
+  - 'cutting[- ]edge'
+  - 'delv(?:e|es|ed|ing)'
+  - 'leverag(?:e|es|ed|ing)'
+  - 'empower(?:s|ed|ing|ment)?'
+  - 'supercharg(?:e|es|ed|ing)'
+  - 'revolutioni[sz](?:e|es|ed|ing)'
+  - 'elevat(?:e|es|ing)'
+  - 'game[- ]chang(?:er|ers|ing)'
+  - 'effortless(?:ly)?'
+  - 'unlock(?:s|ed|ing)?'
