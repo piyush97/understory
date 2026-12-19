@@ -70,6 +70,10 @@ describe("robots and head links", () => {
     const body = await (await get("/robots.txt")).text();
     expect(body).toContain("# Agent index: https://example.com/llms.txt");
     expect(body).toContain("Disallow: /admin");
+    expect(body).toContain("Disallow: /*?*cursor=");
+    expect(body).toContain("Disallow: /*?*topic=*source=");
+    expect(body).toContain("Disallow: /*?*source=*topic=");
+    expect(body).toContain("Disallow: /search");
   });
 
   it("advertises llms.txt and site JSON-LD on the homepage", async () => {
