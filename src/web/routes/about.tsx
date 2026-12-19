@@ -7,7 +7,7 @@ import { IconArrowUpRight } from "../components/icons";
 
 const pipelineDiagram: Diagram = {
   kind: "flow",
-  title: "From a link to a validated sheet",
+  title: "From a link to a published explainer",
   description:
     "Discovery, extraction, generation, and validation run before publication. Valid new generations can publish automatically; failed validation never reaches the public index.",
   conceptual: true,
@@ -40,7 +40,7 @@ export function renderAbout(c: Context<AppEnv>) {
     >
       <div class="page page--about">
         <header class="page-head page-head--about">
-          <h1>A reading layer with receipts.</h1>
+          <h1>How Understory works</h1>
           <p>
             Understory watches the engineering blogs that{" "}
             <a href="https://engineeringblogs.xyz/" target="_blank" rel="noopener">
@@ -57,7 +57,7 @@ export function renderAbout(c: Context<AppEnv>) {
             <section class="about-section" id="how">
               <h2>How an explainer is made</h2>
               <p>
-                The pipeline is deliberately boring. A scheduled Worker reads the public listing,
+                A scheduled Worker reads the public listing,
                 then records new links in D1. A queue job fetches the article, extracts readable
                 blocks, and stores a snapshot with a content hash. A second job asks Workers AI
                 for a structured explanation. The draft is validated against a schema before it
@@ -91,7 +91,7 @@ export function renderAbout(c: Context<AppEnv>) {
                 </li>
                 <li>
                   <strong>Show the limits.</strong> Every explainer has a caveats section and an
-                  ELI5 limit. If the evidence is thin, the sheet says so.
+                  ELI5 limit. If the evidence is thin, the explainer says so.
                 </li>
                 <li>
                   <strong>Do not invent.</strong> No fabricated benchmarks, quotes, customer
@@ -100,7 +100,7 @@ export function renderAbout(c: Context<AppEnv>) {
                 </li>
                 <li>
                   <strong>Keep the original close.</strong> The publisher link is in the header, the
-                  sheet record, and the sources list. Understory is not a replacement for the
+                  revision record, and the sources list. Understory is not a replacement for the
                   article.
                 </li>
                 <li>
@@ -167,7 +167,7 @@ export function renderAbout(c: Context<AppEnv>) {
               <p>
                 Two Workers share one D1 database: a web Worker for pages and an editorial
                 surface, and a pipeline Worker for the cron trigger and queue consumer. The web
-                Worker renders HTML with Hono and a small amount of JavaScript for saving sheets.
+                Worker renders HTML with Hono and a small amount of JavaScript for saving bookmarks.
                 The pipeline uses HTMLRewriter for extraction, Workers AI for drafts, and a
                 deterministic SVG renderer for diagrams.
               </p>
@@ -182,7 +182,7 @@ export function renderAbout(c: Context<AppEnv>) {
               <h2>Corrections</h2>
               <p>
                 Published revisions do not change in place. A correction creates a new revision
-                with a new source snapshot, and the sheet record points at both. If a source
+                with a new source snapshot, and the revision record points at both. If a source
                 changes materially, the explainer can be rebuilt without erasing the version a
                 reader already saw.
               </p>
@@ -216,7 +216,7 @@ export function renderAbout(c: Context<AppEnv>) {
           </div>
 
           <aside class="about-rail" aria-label="About contents">
-            <p class="rail-label">On this sheet</p>
+            <p class="rail-label">On this page</p>
             <nav class="about-nav">
               <a href="#how">How it is made</a>
               <a href="#editorial">Editorial rules</a>

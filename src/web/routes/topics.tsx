@@ -23,7 +23,7 @@ export async function renderTopics(c: Context<AppEnv>) {
         <header class="page-head">
           <h1>Topics</h1>
           <p>
-            Every explainer is filed under one subject. The counts reflect published sheets, not
+            Every explainer is filed under one subject. The counts reflect published explainers, not
             the queue.
           </p>
         </header>
@@ -41,7 +41,7 @@ export async function renderTopics(c: Context<AppEnv>) {
                 ) : null}
               </span>
               <span class="topic-row__count">
-                {plural(topic.count, "sheet")}
+                {plural(topic.count, "explainer")}
                 <IconArrowRight size={14} />
               </span>
             </a>
@@ -70,8 +70,8 @@ export async function renderTopics(c: Context<AppEnv>) {
         ) : null}
 
         <p class="page-note">
-          Only topics with at least one published sheet are listed. A new subject appears after
-          its first explainer passes review.
+          Only topics with at least one published explainer are listed. A new subject appears after
+          its first explainer is published.
         </p>
       </div>
     </Layout>,

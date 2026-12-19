@@ -82,7 +82,7 @@ export async function renderSources(c: Context<AppEnv>) {
 
         <p class="page-note">
           A publisher can appear here after one post has been discovered. The explained count only
-          includes sheets that passed review.
+          includes published explainers.
         </p>
       </div>
     </Layout>,

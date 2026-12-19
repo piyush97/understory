@@ -225,12 +225,12 @@ export async function renderFeed(c: Context<AppEnv>) {
           ) : (
             <div class="empty-sheet">
               <p class="empty-sheet__title">
-                {topic ? "Nothing on this topic yet." : "The first sheet is still being drawn."}
+                {topic ? "Nothing on this topic yet." : "No explainers are published yet."}
               </p>
               <p>
                 {topic
                   ? "Try another topic, or read the full index."
-                  : "The pipeline is reading sources now. Published explainers will appear here after review."}
+                  : "The pipeline is reading sources now. Explainers appear here once they are published."}
               </p>
               <a class="text-link" href={topic ? "/" : "/about"}>
                 {topic ? "Back to the full index" : "How the pipeline works"}{" "}
@@ -242,7 +242,7 @@ export async function renderFeed(c: Context<AppEnv>) {
           {nextHref ? (
             <div class="pagination">
               <a class="pagination__next" href={nextHref}>
-                Next sheet <IconArrowRight size={15} />
+                Next page <IconArrowRight size={15} />
               </a>
             </div>
           ) : null}
@@ -251,12 +251,11 @@ export async function renderFeed(c: Context<AppEnv>) {
         {isFirstPage && pending.length > 0 ? (
           <section class="bench-section" aria-labelledby="bench-title">
             <div class="section-head">
-              <h2 id="bench-title">On the bench</h2>
+              <h2 id="bench-title">Discovered, not yet explained</h2>
               <span class="section-head__meta">In the pipeline / not yet published</span>
             </div>
             <p class="bench-section__note">
-              These posts have been discovered. They appear without an explainer until a draft
-              passes review.
+              These posts were discovered but have no published explainer yet.
             </p>
             <div class="feed-list feed-list--dense">
               {pending.map((article, index) => (

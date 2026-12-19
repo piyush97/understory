@@ -100,7 +100,7 @@
         }
         var saved = isSaved(record.slug);
         var success = saved ? removeBookmark(record.slug) : addBookmark(record);
-        reportBookmarkWrite(success, saved ? "remove this bookmark" : "save this sheet");
+        reportBookmarkWrite(success, saved ? "remove this bookmark" : "save this explainer");
         refreshButtons();
         if (success) renderBookmarksPage();
       });
@@ -146,7 +146,7 @@
     if (count) {
       count.hidden = false;
       count.textContent =
-        String(records.length) + (records.length === 1 ? " saved sheet" : " saved sheets");
+        String(records.length) + (records.length === 1 ? " saved explainer" : " saved explainers");
     }
 
     records.forEach(function (record, index) {

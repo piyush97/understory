@@ -26,7 +26,7 @@ export function LeadStory({ article, explanation }: LeadStoryProps) {
           <span class="sep">/</span>
           <span>{formatDate(article.publishedAt)}</span>
           <span class="sep">/</span>
-          <span>{plural(explanation.readingMinutes, "minute")} read</span>
+          <span>{explanation.readingMinutes} min read</span>
           <button
             type="button"
             class="save-button js-only"

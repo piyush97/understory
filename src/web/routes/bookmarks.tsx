@@ -7,7 +7,7 @@ export function renderBookmarks(c: Context<AppEnv>) {
   return c.render(
     <Layout
       title="Bookmarks"
-      description="Sheets saved in this browser. Understory has no accounts; bookmarks stay on this device."
+      description="Explainers saved in this browser. Understory has no accounts; bookmarks stay on this device."
       path="/bookmarks"
       site={c.get("site")}
       siteUrl={c.env.SITE_URL}
@@ -18,7 +18,7 @@ export function renderBookmarks(c: Context<AppEnv>) {
         <header class="page-head">
           <h1>Bookmarks</h1>
           <p>
-            Saved sheets live in this browser's local storage. There is no account and no server
+            Saved explainers live in this browser's local storage. There is no account and no server
             copy, so they do not follow you to another device.
           </p>
         </header>
