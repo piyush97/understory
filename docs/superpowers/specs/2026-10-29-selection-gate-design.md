@@ -167,9 +167,11 @@ backpressure, partitioning, replication, coordination, serialization,
 garbage collection, transaction, lock, queue. The full list lives in the
 module and is exported for tests.
 
+<!-- vale AntiSlop.Buzzwords = NO -->
 Promotional phrases include "we are excited", "best-in-class",
 "world-class", "industry-leading", "cutting-edge", "revolutionary",
 "game-changing", "seamless", "unlock", "empower", and "trusted by".
+<!-- vale AntiSlop.Buzzwords = YES -->
 
 The reasons array names the strongest signals, for example:
 `"release-note title (-30); 350 words (-15); no code, metrics, or mechanism terms (-15)"`.
