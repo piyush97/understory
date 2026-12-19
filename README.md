@@ -10,8 +10,6 @@ Understory reads new posts from [engineeringblogs.xyz](https://engineeringblogs.
 
 Engineers who scan engineering blogs know the common concepts but not the context, mechanism, and trade-offs behind an unfamiliar post. Understory writes that layer so a reader can explain a post's mechanism to a colleague without first reading three other articles (see [PRODUCT.md](PRODUCT.md)). Every explainer links to the original post and does not reproduce its text.
 
-[TODO: add 2-sentence origin story]
-
 ## Quickstart
 
 ```bash
